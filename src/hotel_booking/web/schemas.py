@@ -62,6 +62,8 @@ class RoomRequest(ApiModel):
     """Обозначение номера внутри гостиницы."""
     room_type_id: PositiveId
     """Идентификатор типа номера."""
+    commissioned_on: date | None = None
+    """Первый день в номерном фонде; по умолчанию текущая дата."""
 
 
 class RoomResponse(RoomRequest):
@@ -71,6 +73,8 @@ class RoomResponse(RoomRequest):
     """Идентификатор номера."""
     hotel_id: int
     """Идентификатор гостиницы, в которой находится номер."""
+    commissioned_on: date
+    """Первый день, с которого номер входит в номерной фонд."""
     decommissioned_on: date | None
     """Первый день, с которого номер снят с продажи."""
 

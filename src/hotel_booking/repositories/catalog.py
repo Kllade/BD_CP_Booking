@@ -31,7 +31,8 @@ RATE_HISTORY_SQL: str = files('hotel_booking.repositories').joinpath('queries/ro
 RATE_ON_DATE_SQL: str = files('hotel_booking.repositories').joinpath('queries/room_rate_on_date.sql').read_text('utf-8')
 ROOM_QUOTES_SQL: str = """
     SELECT room.id AS room_id, room.hotel_id, room.number, hotel.name AS hotel_name, hotel.city,
-           room_type.name AS room_type, room_type.capacity, rate.nightly_rate, room.decommissioned_on
+           room_type.name AS room_type, room_type.capacity, rate.nightly_rate,
+           room.commissioned_on, room.decommissioned_on
     FROM rooms AS room
     JOIN hotels AS hotel ON hotel.id = room.hotel_id
     JOIN room_types AS room_type ON room_type.id = room.room_type_id
@@ -116,9 +117,10 @@ async def create_room(
     hotel_id: int,
     room_type_id: int,
     number: str,
+    commissioned_on: date,
 ) -> Room:
-    query = 'INSERT INTO rooms (hotel_id, room_type_id, number) VALUES ($1, $2, $3) RETURNING *'
-    row = await connection.fetchrow(query, hotel_id, room_type_id, number)
+    query = 'INSERT INTO rooms (hotel_id, room_type_id, number, commissioned_on) VALUES ($1, $2, $3, $4) RETURNING *'
+    row = await connection.fetchrow(query, hotel_id, room_type_id, number, commissioned_on)
     return room_mapper(row)
 
 
@@ -228,6 +230,7 @@ async def list_available_rooms(
         WHERE lower(quote.city) = lower($3)
           AND quote.capacity >= $4::integer
           AND quote.nightly_rate IS NOT NULL
+          AND quote.commissioned_on <= $1::date
           AND (quote.decommissioned_on IS NULL OR $2::date <= quote.decommissioned_on)
           AND NOT EXISTS (
               SELECT 1 FROM booking_rooms AS booked

@@ -78,6 +78,7 @@ async def create_room(*, pool: Pool, hotel_id: PathId, request: RoomRequest) -> 
         hotel_id=hotel_id,
         room_type_id=request.room_type_id,
         number=request.number,
+        commissioned_on=request.commissioned_on or date.today(),
     )
     return response_mapper(model=RoomResponse, entity=room)
 

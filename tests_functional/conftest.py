@@ -41,6 +41,12 @@ def _prepare_database(database: TestDatabase) -> None:
         check=True,
         timeout=15,
     )
+    subprocess.run(
+        [str(Path(sys.executable).with_name('hotel-booking-migrate'))],
+        env={**os.environ, 'DATABASE_URL': database.dsn},
+        check=True,
+        timeout=30,
+    )
 
 
 @pytest.fixture

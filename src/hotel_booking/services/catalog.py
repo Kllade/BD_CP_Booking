@@ -67,6 +67,7 @@ async def create_room(
     hotel_id: int,
     room_type_id: int,
     number: str,
+    commissioned_on: date,
 ) -> Room:
     async with TaskGroup() as group:
         hotel_task = group.create_task(catalog_repo.get_hotel(db=pool, hotel_id=hotel_id))
@@ -81,6 +82,7 @@ async def create_room(
                 hotel_id=hotel_id,
                 room_type_id=room_type_id,
                 number=number,
+                commissioned_on=commissioned_on,
             )
         except asyncpg.UniqueViolationError as exc:
             raise Conflict(code='duplicate_room_number', message='Такой номер уже есть в гостинице') from exc

@@ -30,11 +30,18 @@ services:
       db:
         condition: service_healthy
 
+  migrate:
+    <<: *backend
+    command: ["hotel-booking-migrate"]
+    depends_on:
+      queue-init:
+        condition: service_completed_successfully
+
   api:
     <<: *backend
     restart: unless-stopped
     depends_on:
-      queue-init:
+      migrate:
         condition: service_completed_successfully
     ports:
       - "${HTTP_LISTEN:-127.0.0.1:8000}:8000"
@@ -51,8 +58,19 @@ services:
     restart: unless-stopped
     stop_grace_period: 30s
     depends_on:
-      queue-init:
+      migrate:
         condition: service_completed_successfully
+
+  tests:
+    profiles: ["test"]
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+    environment:
+      TEST_DATABASE_URL: "postgresql://hotel_booking:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/hotel_booking"
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   postgres-data:

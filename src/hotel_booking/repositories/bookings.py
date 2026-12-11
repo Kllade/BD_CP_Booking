@@ -80,9 +80,11 @@ async def create_positions(
     prices: list[RoomPrice],
 ) -> None:
     query = """
-        INSERT INTO booking_rooms (booking_id, hotel_id, check_in, check_out, room_id, agreed_nightly_rate)
-        SELECT $1, $2, $3, $4, room_id, nightly_rate
+        INSERT INTO booking_rooms
+            (booking_id, hotel_id, check_in, check_out, room_id, room_type_id, agreed_nightly_rate)
+        SELECT $1, $2, $3, $4, quote.room_id, room.room_type_id, quote.nightly_rate
         FROM unnest($5::bigint[], $6::numeric[]) AS quote(room_id, nightly_rate)
+        JOIN rooms AS room ON room.id = quote.room_id
     """
     try:
         await connection.execute(

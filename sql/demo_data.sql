@@ -28,11 +28,11 @@ INSERT INTO room_types (id, name, capacity) OVERRIDING SYSTEM VALUE VALUES
     (1, 'Стандарт', 2),
     (2, 'Семейный', 4);
 
-INSERT INTO rooms (id, hotel_id, room_type_id, number) OVERRIDING SYSTEM VALUE VALUES
-    (1, 1, 1, '101'),
-    (2, 1, 1, '102'),
-    (3, 1, 2, '201'),
-    (4, 2, 1, '101');
+INSERT INTO rooms (id, hotel_id, room_type_id, number, commissioned_on) OVERRIDING SYSTEM VALUE VALUES
+    (1, 1, 1, '101', '2030-06-01'),
+    (2, 1, 1, '102', '2030-06-01'),
+    (3, 1, 2, '201', '2030-06-01'),
+    (4, 2, 1, '101', '2030-06-01');
 
 INSERT INTO room_rates (room_id, valid_from, nightly_rate, recorded_at) VALUES
     (1, '2030-07-01', 3500.00, '2030-06-15 10:00+00'),
@@ -53,12 +53,12 @@ INSERT INTO bookings (id, hotel_id, guest_id, guest_count, status, created_at) O
     (4, 2, 2, 2, 'pending', '2030-07-14 10:00+00');
 
 INSERT INTO booking_rooms
-    (booking_id, room_id, hotel_id, check_in, check_out, agreed_nightly_rate, cancelled_at)
+    (booking_id, room_id, hotel_id, room_type_id, check_in, check_out, agreed_nightly_rate, cancelled_at)
 VALUES
-    (1, 1, 1, '2030-07-13', '2030-07-16', 3500.00, NULL),
-    (2, 3, 1, '2030-07-15', '2030-07-17', 6100.00, NULL),
-    (3, 2, 1, '2030-07-14', '2030-07-17', 3500.00, '2030-07-15 07:00+00'),
-    (4, 4, 2, '2030-07-14', '2030-07-16', 3800.00, NULL);
+    (1, 1, 1, 1, '2030-07-13', '2030-07-16', 3500.00, NULL),
+    (2, 3, 1, 2, '2030-07-15', '2030-07-17', 6100.00, NULL),
+    (3, 2, 1, 1, '2030-07-14', '2030-07-17', 3500.00, '2030-07-15 07:00+00'),
+    (4, 4, 2, 1, '2030-07-14', '2030-07-16', 3800.00, NULL);
 
 INSERT INTO booking_status_history (booking_id, previous_status, new_status, changed_at, changed_by) VALUES
     (1, NULL, 'pending', '2030-07-12 08:00+00', NULL),

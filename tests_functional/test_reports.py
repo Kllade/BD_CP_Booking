@@ -30,6 +30,34 @@ def test_booking_value_clips_nights_and_uses_the_agreed_rate(api: httpx.Client) 
     ]
 
 
+def test_booking_value_keeps_the_room_type_recorded_at_booking_time(api: httpx.Client) -> None:
+    before = api.get(f'{REPORTS_URL}/booking-value', params=PERIOD).json()
+
+    changed = api.put('/api/v1/hotels/1/rooms/1', json={'number': '101', 'room_type_id': 2})
+    assert changed.status_code == 200
+
+    after = api.get(f'{REPORTS_URL}/booking-value', params=PERIOD).json()
+
+    assert after == before
+    assert after == [
+        {'room_type_id': 1, 'room_type': 'Стандарт', 'booked_nights': 2, 'total_amount': '7000.00'},
+        {'room_type_id': 2, 'room_type': 'Семейный', 'booked_nights': 2, 'total_amount': '12200.00'},
+    ]
+
+
+def test_occupancy_ignores_rooms_commissioned_after_the_night(api: httpx.Client) -> None:
+    created = api.post(
+        '/api/v1/hotels/1/rooms',
+        json={'number': '301', 'room_type_id': 1, 'commissioned_on': '2030-07-17'},
+    )
+    assert created.status_code == 201
+
+    response = api.get(f'{REPORTS_URL}/occupancy', params=PERIOD)
+
+    assert response.status_code == 200
+    assert [day['total_rooms'] for day in response.json()] == [3, 3, 3, 4]
+
+
 def test_status_report_uses_history_instead_of_current_status(api: httpx.Client) -> None:
     response = api.get(f'{REPORTS_URL}/status-changes', params=PERIOD)
 

@@ -37,9 +37,11 @@ CREATE TABLE rooms (
     hotel_id BIGINT NOT NULL REFERENCES hotels (id),
     room_type_id BIGINT NOT NULL REFERENCES room_types (id),
     number TEXT NOT NULL,
+    commissioned_on DATE NOT NULL DEFAULT current_date,
     decommissioned_on DATE,
     UNIQUE (hotel_id, number),
-    UNIQUE (hotel_id, id)
+    UNIQUE (hotel_id, id),
+    CHECK (decommissioned_on IS NULL OR commissioned_on <= decommissioned_on)
 );
 
 CREATE TABLE room_rates (
@@ -71,6 +73,7 @@ CREATE TABLE booking_rooms (
     booking_id BIGINT NOT NULL,
     room_id BIGINT NOT NULL,
     hotel_id BIGINT NOT NULL,
+    room_type_id BIGINT NOT NULL REFERENCES room_types (id),
     check_in DATE NOT NULL,
     check_out DATE NOT NULL,
     agreed_nightly_rate NUMERIC(10, 2) NOT NULL CHECK (
@@ -164,6 +167,8 @@ CREATE TABLE housekeeping_tasks (
 
 CREATE INDEX bookings_hotel_status_idx ON bookings (hotel_id, status, id);
 CREATE INDEX booking_rooms_room_check_in_idx ON booking_rooms (room_id, check_in);
+CREATE INDEX booking_rooms_hotel_type_idx ON booking_rooms (hotel_id, room_type_id) WHERE cancelled_at IS NULL;
+CREATE INDEX rooms_hotel_commissioned_idx ON rooms (hotel_id, commissioned_on);
 CREATE INDEX booking_status_history_booking_idx ON booking_status_history (booking_id, id);
 CREATE INDEX room_stays_room_idx ON room_stays (room_id);
 CREATE INDEX housekeeping_tasks_status_idx ON housekeeping_tasks (status, created_at, id);

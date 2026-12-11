@@ -52,6 +52,7 @@ def room_mapper(row: asyncpg.Record) -> Room:
         hotel_id=row['hotel_id'],
         room_type_id=row['room_type_id'],
         number=row['number'],
+        commissioned_on=row['commissioned_on'],
         decommissioned_on=row['decommissioned_on'],
     )
 

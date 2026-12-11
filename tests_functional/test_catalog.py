@@ -73,14 +73,33 @@ def test_list_rooms_limits_results_to_the_requested_hotel(api: httpx.Client) -> 
     response = api.get(f'{CATALOG_URL}/hotels/2/rooms')
 
     assert response.status_code == 200
-    assert response.json() == [{'id': 4, 'hotel_id': 2, 'number': '101', 'room_type_id': 1, 'decommissioned_on': None}]
+    assert response.json() == [
+        {
+            'id': 4,
+            'hotel_id': 2,
+            'number': '101',
+            'room_type_id': 1,
+            'commissioned_on': '2030-06-01',
+            'decommissioned_on': None,
+        }
+    ]
 
 
 def test_create_room_allows_reusing_a_number_from_another_hotel(api: httpx.Client) -> None:
-    response = api.post(f'{CATALOG_URL}/hotels/2/rooms', json={'number': '102', 'room_type_id': 2})
+    response = api.post(
+        f'{CATALOG_URL}/hotels/2/rooms',
+        json={'number': '102', 'room_type_id': 2, 'commissioned_on': '2030-06-01'},
+    )
 
     assert response.status_code == 201
-    assert response.json() == {'id': 5, 'hotel_id': 2, 'number': '102', 'room_type_id': 2, 'decommissioned_on': None}
+    assert response.json() == {
+        'id': 5,
+        'hotel_id': 2,
+        'number': '102',
+        'room_type_id': 2,
+        'commissioned_on': '2030-06-01',
+        'decommissioned_on': None,
+    }
     assert api.get(f'{CATALOG_URL}/hotels/2/rooms').json()[-1] == response.json()
 
 
@@ -88,7 +107,14 @@ def test_update_room_changes_number_and_type(api: httpx.Client) -> None:
     response = api.put(f'{CATALOG_URL}/hotels/1/rooms/2', json={'number': '103', 'room_type_id': 2})
 
     assert response.status_code == 200
-    assert response.json() == {'id': 2, 'hotel_id': 1, 'number': '103', 'room_type_id': 2, 'decommissioned_on': None}
+    assert response.json() == {
+        'id': 2,
+        'hotel_id': 1,
+        'number': '103',
+        'room_type_id': 2,
+        'commissioned_on': '2030-06-01',
+        'decommissioned_on': None,
+    }
     assert api.get(f'{CATALOG_URL}/hotels/1/rooms').json()[1] == response.json()
 
 

@@ -95,6 +95,8 @@ class Room:
     """Room category identifier."""
     number: str
     """Room number within the hotel."""
+    commissioned_on: date
+    """First day when this room is part of the hotel's inventory."""
     decommissioned_on: date | None
     """First day when this room is withdrawn from sale."""
 

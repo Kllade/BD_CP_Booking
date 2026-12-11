@@ -24,6 +24,7 @@ dev = [
 
 [project.scripts]
 hotel-booking-init-queue = "hotel_booking.queue:initialize"
+hotel-booking-migrate = "hotel_booking.migrations:main"
 hotel-booking-worker = "hotel_booking.worker:main"
 
 [tool.setuptools.packages.find]
