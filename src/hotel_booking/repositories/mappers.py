@@ -31,12 +31,14 @@ from hotel_booking.domain import (
 from hotel_booking.finance import (
     BookingBalance,
     DailyPayments,
+    DailyRevenueMetrics,
     Payment,
     PaymentMethod,
     PaymentStatus,
     Refund,
     RefundReason,
     RefundStatus,
+    RoomTypeRanking,
 )
 
 
@@ -252,6 +254,32 @@ def daily_payments_mapper(row: asyncpg.Record) -> DailyPayments:
         paid_amount=row['paid_amount'],
         refunded_amount=row['refunded_amount'],
         net_amount=row['net_amount'],
+        cumulative_net_amount=row['cumulative_net_amount'],
+        net_amount_change=row['net_amount_change'],
+    )
+
+
+def revenue_metrics_mapper(row: asyncpg.Record) -> DailyRevenueMetrics:
+    return DailyRevenueMetrics(
+        stay_date=row['stay_date'],
+        available_rooms=row['available_rooms'],
+        sold_rooms=row['sold_rooms'],
+        revenue=row['revenue'],
+        adr=row['adr'],
+        revpar=row['revpar'],
+        cumulative_revenue=row['cumulative_revenue'],
+        revpar_change=row['revpar_change'],
+    )
+
+
+def room_type_ranking_mapper(row: asyncpg.Record) -> RoomTypeRanking:
+    return RoomTypeRanking(
+        room_type_id=row['room_type_id'],
+        room_type=row['room_type'],
+        booked_nights=row['booked_nights'],
+        revenue=row['revenue'],
+        revenue_rank=row['revenue_rank'],
+        revenue_share_percent=row['revenue_share_percent'],
     )
 
 

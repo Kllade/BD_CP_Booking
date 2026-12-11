@@ -362,6 +362,44 @@ class MonthlyRevenueResponse(ApiModel):
     """Сумма согласованных тарифов за эти ночи."""
 
 
+class DailyRevenueMetricsResponse(ApiModel):
+    """ADR и RevPAR гостиницы за одну ночь."""
+
+    stay_date: date
+    """Дата начала ночи."""
+    available_rooms: int
+    """Число номеров в фонде гостиницы на эту дату."""
+    sold_rooms: int
+    """Число номеров с действующей позицией брони на эту ночь."""
+    revenue: Decimal
+    """Сумма согласованных тарифов за проданные номера."""
+    adr: Decimal | None
+    """Средняя цена проданной ночи, если номера продавались."""
+    revpar: Decimal | None
+    """Выручка на доступный номер, если в гостинице есть номера."""
+    cumulative_revenue: Decimal
+    """Выручка, накопленная с первого дня периода."""
+    revpar_change: Decimal | None
+    """Изменение RevPAR к предыдущему дню, если в периоде есть более ранний день."""
+
+
+class RoomTypeRankingResponse(ApiModel):
+    """Место типа номера по выручке за период."""
+
+    room_type_id: int
+    """Идентификатор типа номера."""
+    room_type: str
+    """Название типа номера."""
+    booked_nights: int
+    """Количество неотменённых ночей в периоде."""
+    revenue: Decimal
+    """Сумма согласованных тарифов за эти ночи."""
+    revenue_rank: int
+    """Место по выручке; равные суммы делят одно место."""
+    revenue_share_percent: Decimal
+    """Доля в выручке гостиницы за период, в процентах."""
+
+
 class DerivedRefreshResponse(ApiModel):
     """Результат обновления материализованного представления."""
 
@@ -507,6 +545,10 @@ class DailyPaymentsResponse(ApiModel):
     """Сумма проведённых возвратов за день."""
     net_amount: Decimal
     """Разница между оплатами и возвратами за день."""
+    cumulative_net_amount: Decimal
+    """Накопительный итог с первого дня периода."""
+    net_amount_change: Decimal | None
+    """Изменение к предыдущему дню, если в периоде есть более ранний день."""
 
 
 class StaffActivityResponse(ApiModel):

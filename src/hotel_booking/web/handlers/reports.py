@@ -10,9 +10,11 @@ from hotel_booking.web.schemas import (
     BookingValueResponse,
     DailyOccupancyResponse,
     DailyPaymentsResponse,
+    DailyRevenueMetricsResponse,
     DailyStatusChangesResponse,
     DerivedRefreshResponse,
     MonthlyRevenueResponse,
+    RoomTypeRankingResponse,
     StaffActivityResponse,
 )
 
@@ -94,6 +96,28 @@ async def monthly_revenue_by_room_type(
         connection=connection, hotel_id=hotel_id, date_from=date_from, date_to=date_to
     )
     return response_list_mapper(model=MonthlyRevenueResponse, entities=revenue)
+
+
+@router.get('/revenue-metrics', summary='ADR и RevPAR по дням')
+async def revenue_metrics_by_day(
+    *, connection: Connection, hotel_id: PathId, date_from: ReportStart, date_to: ReportEnd
+) -> list[DailyRevenueMetricsResponse]:
+    """Посчитать ADR, RevPAR, накопленную выручку и изменение RevPAR за ночь."""
+    metrics = await reports.revenue_metrics_by_day(
+        connection=connection, hotel_id=hotel_id, date_from=date_from, date_to=date_to
+    )
+    return response_list_mapper(model=DailyRevenueMetricsResponse, entities=metrics)
+
+
+@router.get('/room-type-ranking', summary='Рейтинг типов номеров по выручке')
+async def room_type_ranking(
+    *, connection: Connection, hotel_id: PathId, date_from: ReportStart, date_to: ReportEnd
+) -> list[RoomTypeRankingResponse]:
+    """Упорядочить типы номеров по выручке и посчитать их долю в выручке гостиницы."""
+    ranking = await reports.room_type_ranking(
+        connection=connection, hotel_id=hotel_id, date_from=date_from, date_to=date_to
+    )
+    return response_list_mapper(model=RoomTypeRankingResponse, entities=ranking)
 
 
 @router.post('/revenue-by-type/refresh', summary='Пересчитать снимок выручки')

@@ -149,11 +149,126 @@ def test_payments_report_matches_settled_flows_by_utc_day(api: httpx.Client) -> 
 
     assert response.status_code == 200
     assert response.json() == [
-        {'event_date': '2030-07-12', 'paid_amount': '10500.00', 'refunded_amount': '0.00', 'net_amount': '10500.00'},
-        {'event_date': '2030-07-13', 'paid_amount': '0.00', 'refunded_amount': '0.00', 'net_amount': '0.00'},
-        {'event_date': '2030-07-14', 'paid_amount': '8500.00', 'refunded_amount': '0.00', 'net_amount': '8500.00'},
-        {'event_date': '2030-07-15', 'paid_amount': '0.00', 'refunded_amount': '3500.00', 'net_amount': '-3500.00'},
+        {
+            'event_date': '2030-07-12',
+            'paid_amount': '10500.00',
+            'refunded_amount': '0.00',
+            'net_amount': '10500.00',
+            'cumulative_net_amount': '10500.00',
+            'net_amount_change': None,
+        },
+        {
+            'event_date': '2030-07-13',
+            'paid_amount': '0.00',
+            'refunded_amount': '0.00',
+            'net_amount': '0.00',
+            'cumulative_net_amount': '10500.00',
+            'net_amount_change': '-10500.00',
+        },
+        {
+            'event_date': '2030-07-14',
+            'paid_amount': '8500.00',
+            'refunded_amount': '0.00',
+            'net_amount': '8500.00',
+            'cumulative_net_amount': '19000.00',
+            'net_amount_change': '8500.00',
+        },
+        {
+            'event_date': '2030-07-15',
+            'paid_amount': '0.00',
+            'refunded_amount': '3500.00',
+            'net_amount': '-3500.00',
+            'cumulative_net_amount': '15500.00',
+            'net_amount_change': '-12000.00',
+        },
     ]
+
+
+def test_revenue_metrics_report_computes_adr_revpar_and_running_total(api: httpx.Client) -> None:
+    response = api.get(f'{REPORTS_URL}/revenue-metrics', params=PERIOD)
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            'stay_date': '2030-07-14',
+            'available_rooms': 3,
+            'sold_rooms': 1,
+            'revenue': '3500.00',
+            'adr': '3500.00',
+            'revpar': '1166.67',
+            'cumulative_revenue': '3500.00',
+            'revpar_change': None,
+        },
+        {
+            'stay_date': '2030-07-15',
+            'available_rooms': 3,
+            'sold_rooms': 2,
+            'revenue': '9600.00',
+            'adr': '4800.00',
+            'revpar': '3200.00',
+            'cumulative_revenue': '13100.00',
+            'revpar_change': '2033.33',
+        },
+        {
+            'stay_date': '2030-07-16',
+            'available_rooms': 3,
+            'sold_rooms': 1,
+            'revenue': '6100.00',
+            'adr': '6100.00',
+            'revpar': '2033.33',
+            'cumulative_revenue': '19200.00',
+            'revpar_change': '-1166.67',
+        },
+        {
+            'stay_date': '2030-07-17',
+            'available_rooms': 3,
+            'sold_rooms': 0,
+            'revenue': '0.00',
+            'adr': None,
+            'revpar': '0.00',
+            'cumulative_revenue': '19200.00',
+            'revpar_change': '-2033.33',
+        },
+    ]
+
+
+def test_room_type_ranking_ranks_by_revenue_and_skips_unsold_types(api: httpx.Client) -> None:
+    response = api.get(f'{REPORTS_URL}/room-type-ranking', params=PERIOD)
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            'room_type_id': 2,
+            'room_type': 'Семейный',
+            'booked_nights': 2,
+            'revenue': '12200.00',
+            'revenue_rank': 1,
+            'revenue_share_percent': '63.54',
+        },
+        {
+            'room_type_id': 1,
+            'room_type': 'Стандарт',
+            'booked_nights': 2,
+            'revenue': '7000.00',
+            'revenue_rank': 2,
+            'revenue_share_percent': '36.46',
+        },
+    ]
+
+
+def test_room_type_ranking_drops_types_without_sold_nights(api: httpx.Client) -> None:
+    created = api.post('/api/v1/room-types', json={'name': 'Люкс', 'capacity': 2})
+    assert created.status_code == 201
+    room = api.post(
+        '/api/v1/hotels/1/rooms',
+        json={'number': '401', 'room_type_id': created.json()['id'], 'commissioned_on': '2030-06-01'},
+    )
+    assert room.status_code == 201
+
+    response = api.get(f'{REPORTS_URL}/room-type-ranking', params=PERIOD)
+
+    assert response.status_code == 200
+    assert [row['room_type'] for row in response.json()] == ['Семейный', 'Стандарт']
 
 
 def test_staff_report_includes_dismissed_employees_and_counts_actions(api: httpx.Client) -> None:
@@ -186,7 +301,18 @@ def test_staff_report_includes_dismissed_employees_and_counts_actions(api: httpx
         pytest.param(999, '2030-07-18', 404, 'not_found', id='unknown-hotel'),
     ],
 )
-@pytest.mark.parametrize('report', ['occupancy', 'booking-value', 'status-changes', 'payments', 'staff-activity'])
+@pytest.mark.parametrize(
+    'report',
+    [
+        'occupancy',
+        'booking-value',
+        'status-changes',
+        'payments',
+        'staff-activity',
+        'revenue-metrics',
+        'room-type-ranking',
+    ],
+)
 def test_report_rejects_invalid_period_or_missing_hotel(
     *,
     api: httpx.Client,

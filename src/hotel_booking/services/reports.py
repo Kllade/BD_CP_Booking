@@ -11,7 +11,7 @@ from hotel_booking.domain import (
     MonthlyRoomTypeRevenue,
     StaffActivity,
 )
-from hotel_booking.finance import DailyPayments
+from hotel_booking.finance import DailyPayments, DailyRevenueMetrics, RoomTypeRanking
 from hotel_booking.repositories import reports as report_repo
 from hotel_booking.services import catalog
 
@@ -82,6 +82,24 @@ async def monthly_revenue_by_room_type(
 ) -> list[MonthlyRoomTypeRevenue]:
     await _validate_report(connection=connection, hotel_id=hotel_id, date_from=date_from, date_to=date_to)
     return await report_repo.monthly_revenue_by_room_type(
+        connection=connection, hotel_id=hotel_id, date_from=date_from, date_to=date_to
+    )
+
+
+async def revenue_metrics_by_day(
+    *, connection: asyncpg.Connection, hotel_id: int, date_from: date, date_to: date
+) -> list[DailyRevenueMetrics]:
+    await _validate_report(connection=connection, hotel_id=hotel_id, date_from=date_from, date_to=date_to)
+    return await report_repo.revenue_metrics_by_day(
+        connection=connection, hotel_id=hotel_id, date_from=date_from, date_to=date_to
+    )
+
+
+async def room_type_ranking(
+    *, connection: asyncpg.Connection, hotel_id: int, date_from: date, date_to: date
+) -> list[RoomTypeRanking]:
+    await _validate_report(connection=connection, hotel_id=hotel_id, date_from=date_from, date_to=date_to)
+    return await report_repo.room_type_ranking(
         connection=connection, hotel_id=hotel_id, date_from=date_from, date_to=date_to
     )
 

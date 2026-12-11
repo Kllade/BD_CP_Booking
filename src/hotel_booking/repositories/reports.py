@@ -11,13 +11,15 @@ from hotel_booking.domain import (
     MonthlyRoomTypeRevenue,
     StaffActivity,
 )
-from hotel_booking.finance import DailyPayments
+from hotel_booking.finance import DailyPayments, DailyRevenueMetrics, RoomTypeRanking
 from hotel_booking.repositories.mappers import (
     booking_value_mapper,
     daily_payments_mapper,
     derived_refresh_mapper,
     monthly_revenue_mapper,
     occupancy_mapper,
+    revenue_metrics_mapper,
+    room_type_ranking_mapper,
     staff_activity_mapper,
     status_changes_mapper,
 )
@@ -33,6 +35,12 @@ PAYMENTS_SQL: str = files('hotel_booking.repositories').joinpath('queries/paymen
 STAFF_ACTIVITY_SQL: str = files('hotel_booking.repositories').joinpath('queries/staff_activity.sql').read_text('utf-8')
 MONTHLY_REVENUE_SQL: str = (
     files('hotel_booking.repositories').joinpath('queries/monthly_revenue_by_room_type.sql').read_text('utf-8')
+)
+REVENUE_METRICS_SQL: str = (
+    files('hotel_booking.repositories').joinpath('queries/revenue_metrics_by_day.sql').read_text('utf-8')
+)
+ROOM_TYPE_RANKING_SQL: str = (
+    files('hotel_booking.repositories').joinpath('queries/room_type_ranking.sql').read_text('utf-8')
 )
 
 REVENUE_MATERIALIZED_VIEW: str = 'mv_monthly_room_type_revenue'
@@ -90,6 +98,20 @@ async def monthly_revenue_by_room_type(
 ) -> list[MonthlyRoomTypeRevenue]:
     rows = await connection.fetch(MONTHLY_REVENUE_SQL, hotel_id, date_from, date_to)
     return [monthly_revenue_mapper(row) for row in rows]
+
+
+async def revenue_metrics_by_day(
+    *, connection: asyncpg.Connection, hotel_id: int, date_from: date, date_to: date
+) -> list[DailyRevenueMetrics]:
+    rows = await connection.fetch(REVENUE_METRICS_SQL, hotel_id, date_from, date_to)
+    return [revenue_metrics_mapper(row) for row in rows]
+
+
+async def room_type_ranking(
+    *, connection: asyncpg.Connection, hotel_id: int, date_from: date, date_to: date
+) -> list[RoomTypeRanking]:
+    rows = await connection.fetch(ROOM_TYPE_RANKING_SQL, hotel_id, date_from, date_to)
+    return [room_type_ranking_mapper(row) for row in rows]
 
 
 async def refresh_revenue_materialized_view(*, connection: asyncpg.Connection, triggered_by: str) -> DerivedRefresh:

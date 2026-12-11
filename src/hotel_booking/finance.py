@@ -144,3 +144,47 @@ class DailyPayments:
     """Refunds completed on this date."""
     net_amount: Decimal
     """Payments received minus money returned on this date."""
+    cumulative_net_amount: Decimal
+    """Net amount accumulated from the first day of the period."""
+    net_amount_change: Decimal | None
+    """Difference from the previous day, if the period has an earlier day."""
+
+
+@dataclass(frozen=True, slots=True)
+class DailyRevenueMetrics:
+    """ADR and RevPAR for one night of the report period."""
+
+    stay_date: date
+    """Date on which the night begins."""
+    available_rooms: int
+    """Rooms in the hotel's inventory on this date."""
+    sold_rooms: int
+    """Rooms with a non-cancelled position on this night."""
+    revenue: Decimal
+    """Sum of the agreed nightly rates for the sold rooms."""
+    adr: Decimal | None
+    """Average daily rate, if at least one room was sold."""
+    revpar: Decimal | None
+    """Revenue per available room, if the hotel had rooms."""
+    cumulative_revenue: Decimal
+    """Revenue accumulated from the first day of the period."""
+    revpar_change: Decimal | None
+    """Difference from the previous day, if the period has an earlier day."""
+
+
+@dataclass(frozen=True, slots=True)
+class RoomTypeRanking:
+    """Room category performance within the report period."""
+
+    room_type_id: int
+    """Identifier of the room category."""
+    room_type: str
+    """Name of the room category."""
+    booked_nights: int
+    """Number of non-cancelled room nights within the period."""
+    revenue: Decimal
+    """Sum of the agreed nightly rates for those nights."""
+    revenue_rank: int
+    """Position by revenue, with ties sharing the same rank."""
+    revenue_share_percent: Decimal
+    """Share of the hotel revenue in the period, as a percentage."""
