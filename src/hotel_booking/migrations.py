@@ -7,10 +7,10 @@ from pathlib import Path
 import asyncpg
 
 from hotel_booking.db import get_database_url
+from hotel_booking.sql_paths import sql_dir
 
 LOGGER: logging.Logger = logging.getLogger(__name__)
 
-MIGRATIONS_DIR: Path = Path(__file__).resolve().parents[2] / 'sql' / 'migrations'
 LOCK_KEY: int = 0x686F74656C  # 'hotel' as an advisory lock key
 
 
@@ -26,15 +26,16 @@ class Migration:
     """SHA-256 of the script, used to detect edits to an applied migration."""
 
 
-def discover(directory: Path = MIGRATIONS_DIR) -> list[Migration]:
+def discover(directory: Path | None = None) -> list[Migration]:
     """Return migrations ordered by their numeric prefix."""
+    source = directory or sql_dir() / 'migrations'
     migrations = [
         Migration(
             version=path.stem,
             path=path,
             checksum=hashlib.sha256(path.read_bytes()).hexdigest(),
         )
-        for path in sorted(directory.glob('[0-9][0-9][0-9]_*.sql'))
+        for path in sorted(source.glob('[0-9][0-9][0-9]_*.sql'))
     ]
     return migrations
 
@@ -45,7 +46,7 @@ def _without_transaction(sql: str) -> str:
     return '\n'.join(lines)
 
 
-async def apply(*, connection: asyncpg.Connection, directory: Path = MIGRATIONS_DIR) -> list[str]:
+async def apply(*, connection: asyncpg.Connection, directory: Path | None = None) -> list[str]:
     """Apply pending migrations and return the versions that were executed."""
     await connection.execute(
         """

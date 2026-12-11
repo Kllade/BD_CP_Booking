@@ -23,6 +23,7 @@ dev = [
 ]
 
 [project.scripts]
+hotel-booking-import-guests = "hotel_booking.import_guests:main"
 hotel-booking-init-queue = "hotel_booking.queue:initialize"
 hotel-booking-migrate = "hotel_booking.migrations:main"
 hotel-booking-worker = "hotel_booking.worker:main"
@@ -32,7 +33,6 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "hotel_booking.repositories" = ["queries/*.sql"]
-
 [tool.ruff]
 line-length = 120
 target-version = "py312"

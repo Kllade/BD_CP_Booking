@@ -6,24 +6,35 @@
 -- в позиции брони.
 --
 -- Заполнение выполняется из текущего типа номера: для уже существующих броней
--- это лучшее доступное приближение.
+-- это лучшее доступное приближение. Миграция идемпотентна.
 
 BEGIN;
 
-ALTER TABLE booking_rooms ADD COLUMN room_type_id BIGINT;
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'booking_rooms' AND column_name = 'room_type_id'
+    ) THEN
+        RETURN;
+    END IF;
 
-UPDATE booking_rooms AS position
-SET room_type_id = room.room_type_id
-FROM rooms AS room
-WHERE room.id = position.room_id;
+    ALTER TABLE booking_rooms ADD COLUMN room_type_id BIGINT;
 
-ALTER TABLE booking_rooms ALTER COLUMN room_type_id SET NOT NULL;
+    UPDATE booking_rooms AS position
+    SET room_type_id = room.room_type_id
+    FROM rooms AS room
+    WHERE room.id = position.room_id;
 
-ALTER TABLE booking_rooms
-    ADD CONSTRAINT booking_rooms_room_type_fk FOREIGN KEY (room_type_id) REFERENCES room_types (id)
-    ON DELETE RESTRICT;
+    ALTER TABLE booking_rooms ALTER COLUMN room_type_id SET NOT NULL;
 
-CREATE INDEX booking_rooms_hotel_type_idx ON booking_rooms (hotel_id, room_type_id)
-    WHERE cancelled_at IS NULL;
+    ALTER TABLE booking_rooms
+        ADD CONSTRAINT booking_rooms_room_type_fk FOREIGN KEY (room_type_id) REFERENCES room_types (id)
+        ON DELETE RESTRICT;
+
+    CREATE INDEX booking_rooms_hotel_type_idx ON booking_rooms (hotel_id, room_type_id)
+        WHERE cancelled_at IS NULL;
+END;
+$$;
 
 COMMIT;

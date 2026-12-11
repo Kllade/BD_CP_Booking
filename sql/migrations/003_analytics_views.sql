@@ -4,12 +4,12 @@
 -- MATERIALIZED VIEW хранит снимок и требует явного обновления, поэтому для него
 -- ведётся журнал derived_refresh_log: источник истины, способ обновления и
 -- фактическая задержка видны в одном месте (методичка, п. 3.6).
+--
+-- Миграция идемпотентна: повторный запуск на схеме с этими объектами ничего не меняет.
 
 BEGIN;
 
--- Сводка по брони: сумма неотменённых позиций. Раньше эта формула была
--- продублирована в repositories/bookings.py и в booking_balance.sql.
-CREATE VIEW v_booking_summary AS
+CREATE OR REPLACE VIEW v_booking_summary AS
 SELECT booking.id,
        booking.guest_id,
        booking.hotel_id,
@@ -23,8 +23,7 @@ SELECT booking.id,
        ), 0.00) AS total_amount
 FROM bookings AS booking;
 
--- Периоды действия тарифа: valid_to вычисляется как начало следующей версии.
-CREATE VIEW v_room_rate_periods AS
+CREATE OR REPLACE VIEW v_room_rate_periods AS
 SELECT room_id,
        valid_from,
        LEAD(valid_from) OVER (PARTITION BY room_id ORDER BY valid_from) AS valid_to,
@@ -32,9 +31,7 @@ SELECT room_id,
        recorded_at
 FROM room_rates;
 
--- Выручка по типам номеров и месяцам. Тип берётся из снимка в позиции брони,
--- поэтому смена типа номера не переписывает прошлые месяцы (дефект Д2).
-CREATE MATERIALIZED VIEW mv_monthly_room_type_revenue AS
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_monthly_room_type_revenue AS
 WITH nights AS (
     SELECT position.hotel_id,
            position.room_type_id,
@@ -57,10 +54,10 @@ FROM nights
 GROUP BY nights.hotel_id, nights.room_type_id, month_start;
 
 -- Уникальный индекс обязателен для REFRESH MATERIALIZED VIEW CONCURRENTLY.
-CREATE UNIQUE INDEX mv_monthly_room_type_revenue_pk
+CREATE UNIQUE INDEX IF NOT EXISTS mv_monthly_room_type_revenue_pk
     ON mv_monthly_room_type_revenue (hotel_id, room_type_id, month_start);
 
-CREATE TABLE derived_refresh_log (
+CREATE TABLE IF NOT EXISTS derived_refresh_log (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     object_name TEXT NOT NULL,
     refreshed_at TIMESTAMPTZ NOT NULL DEFAULT statement_timestamp(),
@@ -69,6 +66,7 @@ CREATE TABLE derived_refresh_log (
     triggered_by TEXT NOT NULL
 );
 
-CREATE INDEX derived_refresh_log_object_idx ON derived_refresh_log (object_name, refreshed_at DESC);
+CREATE INDEX IF NOT EXISTS derived_refresh_log_object_idx
+    ON derived_refresh_log (object_name, refreshed_at DESC);
 
 COMMIT;

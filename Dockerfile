@@ -9,6 +9,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-install-project --no-editable
 
 COPY src ./src
+COPY sql ./sql
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable
 
@@ -20,6 +21,7 @@ ENV PATH="/app/.venv/bin:$PATH" \
 
 WORKDIR /app
 COPY --from=build /app/.venv ./.venv
+COPY --from=build /app/sql ./sql
 USER 10001:10001
 
 EXPOSE 8000
