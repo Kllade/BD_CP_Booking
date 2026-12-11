@@ -58,6 +58,80 @@ def test_occupancy_ignores_rooms_commissioned_after_the_night(api: httpx.Client)
     assert [day['total_rooms'] for day in response.json()] == [3, 3, 3, 4]
 
 
+def test_revenue_snapshot_updates_only_after_an_explicit_refresh(api: httpx.Client) -> None:
+    period = {'date_from': '2030-07-01', 'date_to': '2030-08-01'}
+    initial = api.get(f'{REPORTS_URL}/revenue-by-type', params=period)
+    assert initial.status_code == 200
+    assert initial.json() == [
+        {
+            'month_start': '2030-07-01',
+            'room_type_id': 1,
+            'room_type': 'Стандарт',
+            'booked_nights': 3,
+            'revenue': '10500.00',
+        },
+        {
+            'month_start': '2030-07-01',
+            'room_type_id': 2,
+            'room_type': 'Семейный',
+            'booked_nights': 2,
+            'revenue': '12200.00',
+        },
+    ]
+
+    created = api.post(
+        '/api/v1/bookings',
+        json={
+            'guest_id': 1,
+            'hotel_id': 1,
+            'room_ids': [2],
+            'guest_count': 2,
+            'check_in': '2030-07-20',
+            'check_out': '2030-07-22',
+        },
+    )
+    assert created.status_code == 200
+    assert api.get(f'{REPORTS_URL}/revenue-by-type', params=period).json() == initial.json()
+
+    refreshed = api.post(f'{REPORTS_URL}/revenue-by-type/refresh')
+    assert refreshed.status_code == 200
+    assert refreshed.json()['object_name'] == 'mv_monthly_room_type_revenue'
+    assert refreshed.json()['row_count'] == 3
+
+    updated = api.get(f'{REPORTS_URL}/revenue-by-type', params=period)
+    assert updated.json() == [
+        {
+            'month_start': '2030-07-01',
+            'room_type_id': 1,
+            'room_type': 'Стандарт',
+            'booked_nights': 5,
+            'revenue': '18900.00',
+        },
+        {
+            'month_start': '2030-07-01',
+            'room_type_id': 2,
+            'room_type': 'Семейный',
+            'booked_nights': 2,
+            'revenue': '12200.00',
+        },
+    ]
+
+    status = api.get(f'{REPORTS_URL}/revenue-by-type/refresh')
+    assert status.status_code == 200
+    assert status.json()['row_count'] == 3
+
+
+def test_revenue_snapshot_keeps_the_room_type_recorded_at_booking_time(api: httpx.Client) -> None:
+    period = {'date_from': '2030-07-01', 'date_to': '2030-08-01'}
+    before = api.get(f'{REPORTS_URL}/revenue-by-type', params=period).json()
+
+    assert api.put('/api/v1/hotels/1/rooms/1', json={'number': '101', 'room_type_id': 2}).status_code == 200
+    assert api.post(f'{REPORTS_URL}/revenue-by-type/refresh').status_code == 200
+    after = api.get(f'{REPORTS_URL}/revenue-by-type', params=period).json()
+
+    assert after == before
+
+
 def test_status_report_uses_history_instead_of_current_status(api: httpx.Client) -> None:
     response = api.get(f'{REPORTS_URL}/status-changes', params=PERIOD)
 

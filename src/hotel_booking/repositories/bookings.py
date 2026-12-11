@@ -23,13 +23,9 @@ from hotel_booking.repositories.mappers import (
 )
 
 BOOKING_SUMMARY_SQL: str = """
-    SELECT booking.id, booking.guest_id, booking.hotel_id, booking.guest_count, booking.status, booking.created_at,
-           COALESCE((
-               SELECT sum(agreed_nightly_rate * (check_out - check_in))
-               FROM booking_rooms
-               WHERE booking_id = booking.id AND cancelled_at IS NULL
-           ), 0.00) AS total_amount
-    FROM bookings AS booking
+    SELECT summary.id, summary.guest_id, summary.hotel_id, summary.guest_count, summary.status,
+           summary.created_at, summary.total_amount
+    FROM v_booking_summary AS summary
 """
 
 
@@ -129,7 +125,7 @@ async def get_booking_details(*, connection: asyncpg.Connection, booking_id: int
         SELECT summary.*, position.room_id, position.check_in, position.check_out,
                position.agreed_nightly_rate, position.cancelled_at, room.number AS room_number,
                stay.checked_in_at, stay.checked_out_at
-        FROM ({BOOKING_SUMMARY_SQL} WHERE booking.id = $1) AS summary
+        FROM ({BOOKING_SUMMARY_SQL} WHERE summary.id = $1) AS summary
         LEFT JOIN booking_rooms AS position ON position.booking_id = summary.id
         LEFT JOIN rooms AS room ON room.id = position.room_id
         LEFT JOIN room_stays AS stay ON (stay.booking_id, stay.room_id) = (position.booking_id, position.room_id)
@@ -155,10 +151,10 @@ async def list_bookings(
     rows = await connection.fetch(
         f"""
         {BOOKING_SUMMARY_SQL}
-        WHERE ($1::bigint IS NULL OR booking.guest_id = $1)
-          AND ($2::bigint IS NULL OR booking.hotel_id = $2)
-          AND ($3::booking_status IS NULL OR booking.status = $3)
-        ORDER BY booking.id DESC
+        WHERE ($1::bigint IS NULL OR summary.guest_id = $1)
+          AND ($2::bigint IS NULL OR summary.hotel_id = $2)
+          AND ($3::booking_status IS NULL OR summary.status = $3)
+        ORDER BY summary.id DESC
         """,
         guest_id,
         hotel_id,

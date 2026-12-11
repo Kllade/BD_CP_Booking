@@ -5,12 +5,14 @@ from fastapi import APIRouter, Query
 
 from hotel_booking.services import reports
 from hotel_booking.web.dependencies import Connection, PathId
-from hotel_booking.web.mappers import response_list_mapper
+from hotel_booking.web.mappers import response_list_mapper, response_mapper
 from hotel_booking.web.schemas import (
     BookingValueResponse,
     DailyOccupancyResponse,
     DailyPaymentsResponse,
     DailyStatusChangesResponse,
+    DerivedRefreshResponse,
+    MonthlyRevenueResponse,
     StaffActivityResponse,
 )
 
@@ -81,3 +83,28 @@ async def staff_activity(
         connection=connection, hotel_id=hotel_id, date_from=date_from, date_to=date_to
     )
     return response_list_mapper(model=StaffActivityResponse, entities=activities)
+
+
+@router.get('/revenue-by-type', summary='Выручка по типам номеров и месяцам')
+async def monthly_revenue_by_room_type(
+    *, connection: Connection, hotel_id: PathId, date_from: ReportStart, date_to: ReportEnd
+) -> list[MonthlyRevenueResponse]:
+    """Читать снимок выручки; данные отстают не более чем на период обновления."""
+    revenue = await reports.monthly_revenue_by_room_type(
+        connection=connection, hotel_id=hotel_id, date_from=date_from, date_to=date_to
+    )
+    return response_list_mapper(model=MonthlyRevenueResponse, entities=revenue)
+
+
+@router.post('/revenue-by-type/refresh', summary='Пересчитать снимок выручки')
+async def refresh_revenue_snapshot(*, connection: Connection) -> DerivedRefreshResponse:
+    """Обновить материализованное представление вручную, не блокируя чтение."""
+    refresh = await reports.refresh_revenue_snapshot(connection=connection, triggered_by='api')
+    return response_mapper(model=DerivedRefreshResponse, entity=refresh)
+
+
+@router.get('/revenue-by-type/refresh', summary='Когда снимок выручки обновлялся')
+async def revenue_snapshot_status(*, connection: Connection) -> DerivedRefreshResponse | None:
+    """Вернуть последнее обновление снимка или null, если он ещё не обновлялся."""
+    refresh = await reports.revenue_snapshot_status(connection=connection)
+    return response_mapper(model=DerivedRefreshResponse, entity=refresh) if refresh is not None else None

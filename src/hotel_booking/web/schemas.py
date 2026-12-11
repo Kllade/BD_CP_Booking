@@ -347,6 +347,34 @@ class DailyStatusChangesResponse(ApiModel):
     """Количество записей об этом статусе за день."""
 
 
+class MonthlyRevenueResponse(ApiModel):
+    """Выручка типа номера за месяц из материализованного представления."""
+
+    month_start: date
+    """Первый день месяца."""
+    room_type_id: int
+    """Идентификатор типа номера."""
+    room_type: str
+    """Название типа номера."""
+    booked_nights: int
+    """Количество неотменённых ночей в месяце."""
+    revenue: Decimal
+    """Сумма согласованных тарифов за эти ночи."""
+
+
+class DerivedRefreshResponse(ApiModel):
+    """Результат обновления материализованного представления."""
+
+    object_name: str
+    """Имя обновлённого объекта."""
+    refreshed_at: datetime
+    """Момент завершения обновления."""
+    duration_ms: Decimal
+    """Длительность обновления в миллисекундах."""
+    row_count: int
+    """Число строк в обновлённом объекте."""
+
+
 class StaffRequest(ApiModel):
     """Данные нового сотрудника."""
 

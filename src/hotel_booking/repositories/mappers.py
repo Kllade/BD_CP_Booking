@@ -11,11 +11,13 @@ from hotel_booking.domain import (
     BookingValueByRoomType,
     DailyBookingStatusChanges,
     DailyOccupancy,
+    DerivedRefresh,
     Guest,
     Hotel,
     HousekeepingStatus,
     HousekeepingTask,
     LockedBooking,
+    MonthlyRoomTypeRevenue,
     Rate,
     RateHistoryEntry,
     RateVersion,
@@ -264,4 +266,23 @@ def staff_activity_mapper(row: asyncpg.Record) -> StaffActivity:
         cleanings_completed=row['cleanings_completed'],
         cash_payments=row['cash_payments'],
         refunds_completed=row['refunds_completed'],
+    )
+
+
+def monthly_revenue_mapper(row: asyncpg.Record) -> MonthlyRoomTypeRevenue:
+    return MonthlyRoomTypeRevenue(
+        month_start=row['month_start'],
+        room_type_id=row['room_type_id'],
+        room_type=row['room_type'],
+        booked_nights=row['booked_nights'],
+        revenue=row['revenue'],
+    )
+
+
+def derived_refresh_mapper(row: asyncpg.Record) -> DerivedRefresh:
+    return DerivedRefresh(
+        object_name=row['object_name'],
+        refreshed_at=row['refreshed_at'],
+        duration_ms=row['duration_ms'],
+        row_count=row['row_count'],
     )
