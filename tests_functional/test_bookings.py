@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 import httpx
 import pytest
 
@@ -17,7 +19,13 @@ def test_list_guest_bookings(*, api: httpx.Client, guest_id: int, expected_booki
 
 @pytest.mark.parametrize(
     ('params', 'expected_booking_ids'),
-    [pytest.param({}, [3, 2, 1], id='all-hotel-bookings'), pytest.param({'status': 'confirmed'}, [2], id='by-status')],
+    [
+        pytest.param({}, [3, 2, 1], id='all-hotel-bookings'),
+        pytest.param({'status': 'confirmed'}, [2], id='by-status'),
+        pytest.param({'sort': '-total_amount'}, [2, 1, 3], id='most-expensive-first'),
+        pytest.param({'sort': 'created_at', 'limit': '2'}, [1, 2], id='first-page'),
+        pytest.param({'limit': '1', 'offset': '1'}, [2], id='second-page-of-one'),
+    ],
 )
 def test_list_hotel_bookings(
     *,
@@ -136,3 +144,21 @@ def test_cancellation_rejects_an_invalid_state_or_position(
 
     assert response.status_code == status
     assert response.json()['code'] == code
+
+
+def test_booking_cannot_start_in_the_past(api: httpx.Client) -> None:
+    yesterday = date.today() - timedelta(days=1)
+    response = api.post(
+        f'{API}/bookings',
+        json={
+            'guest_id': 1,
+            'hotel_id': 1,
+            'room_ids': [2],
+            'guest_count': 1,
+            'check_in': yesterday.isoformat(),
+            'check_out': date.today().isoformat(),
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()['code'] == 'past_check_in'

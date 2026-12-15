@@ -2,7 +2,7 @@ from fastapi import APIRouter, status
 
 from hotel_booking.finance import RefundStatus
 from hotel_booking.services import payments, refunds
-from hotel_booking.web.dependencies import Connection, PathId
+from hotel_booking.web.dependencies import Connection, Pagination, PathId
 from hotel_booking.web.mappers import payment_details_mapper, response_list_mapper, response_mapper
 from hotel_booking.web.schemas import (
     BookingBalanceResponse,
@@ -54,9 +54,9 @@ async def finish_payment(
 
 @router.get('/hotels/{hotel_id}/refunds', tags=['refunds'], summary='Список возвратов гостиницы')
 async def list_refunds(
-    *, connection: Connection, hotel_id: PathId, status: RefundStatus | None = None
+    *, connection: Connection, hotel_id: PathId, page: Pagination, status: RefundStatus | None = None
 ) -> list[RefundResponse]:
-    items = await refunds.list_hotel_refunds(connection=connection, hotel_id=hotel_id, status=status)
+    items = await refunds.list_hotel_refunds(connection=connection, hotel_id=hotel_id, status=status, page=page)
     return response_list_mapper(model=RefundResponse, entities=items)
 
 

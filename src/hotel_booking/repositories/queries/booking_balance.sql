@@ -1,10 +1,6 @@
 WITH amounts AS (
     SELECT
-        COALESCE((
-            SELECT sum(agreed_nightly_rate * (check_out - check_in))
-            FROM booking_rooms
-            WHERE booking_id = booking.id AND cancelled_at IS NULL
-        ), 0.00) AS total_amount,
+        booking_total(booking.id) AS total_amount,
         COALESCE((
             SELECT sum(amount) FROM payments WHERE booking_id = booking.id AND status = 'succeeded'
         ), 0.00) AS paid_amount,

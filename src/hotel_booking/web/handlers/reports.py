@@ -10,12 +10,15 @@ from hotel_booking.web.schemas import (
     BookingValueResponse,
     DailyOccupancyResponse,
     DailyPaymentsResponse,
+    DailyPerformanceResponse,
     DailyStatusChangesResponse,
+    GuestCancellationsResponse,
     StaffActivityResponse,
 )
 
 ReportStart = Annotated[date, Query(description='Первый день периода.', examples=['2030-07-14'])]
 ReportEnd = Annotated[date, Query(description='Первый день после периода.', examples=['2030-07-18'])]
+MinCancellations = Annotated[int, Query(ge=1, le=1000, description='Минимальное число отмен у гостя.')]
 
 router: APIRouter = APIRouter(prefix='/hotels/{hotel_id}/reports', tags=['reports'])
 
@@ -81,3 +84,34 @@ async def staff_activity(
         connection=connection, hotel_id=hotel_id, date_from=date_from, date_to=date_to
     )
     return response_list_mapper(model=StaffActivityResponse, entities=activities)
+
+
+@router.get('/performance', summary='Продажи, ADR и RevPAR по дням')
+async def daily_performance(
+    *, connection: Connection, hotel_id: PathId, date_from: ReportStart, date_to: ReportEnd
+) -> list[DailyPerformanceResponse]:
+    """Показать продажи номеров по материализованной статистике, которую воркер обновляет раз в 5 минут."""
+    days = await reports.daily_performance(
+        connection=connection, hotel_id=hotel_id, date_from=date_from, date_to=date_to
+    )
+    return response_list_mapper(model=DailyPerformanceResponse, entities=days)
+
+
+@router.get('/cancellations', summary='Гости с повторными отменами')
+async def repeat_cancellations(
+    *,
+    connection: Connection,
+    hotel_id: PathId,
+    date_from: ReportStart,
+    date_to: ReportEnd,
+    min_cancellations: MinCancellations = 2,
+) -> list[GuestCancellationsResponse]:
+    """Найти гостей, которые отменили за период не меньше заданного числа броней."""
+    guests = await reports.repeat_cancellations(
+        connection=connection,
+        hotel_id=hotel_id,
+        date_from=date_from,
+        date_to=date_to,
+        min_cancellations=min_cancellations,
+    )
+    return response_list_mapper(model=GuestCancellationsResponse, entities=guests)

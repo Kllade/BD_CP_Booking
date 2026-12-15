@@ -95,6 +95,8 @@ class Room:
     """Room category identifier."""
     number: str
     """Room number within the hotel."""
+    commissioned_on: date
+    """First day when the room is in the hotel's inventory."""
     decommissioned_on: date | None
     """First day when this room is withdrawn from sale."""
 
@@ -149,6 +151,8 @@ class RoomQuote:
     """Maximum number of guests in the room."""
     nightly_rate: Decimal | None
     """Price per night if a tariff exists for the check-in date."""
+    commissioned_on: date
+    """First day when the room can be booked."""
     decommissioned_on: date | None
     """First day when the room is unavailable for new bookings."""
     has_conflict: bool
@@ -201,6 +205,50 @@ class BookingRequest:
     """First night of the stay."""
     check_out: date
     """Departure date, excluded from the stay."""
+
+
+@dataclass(frozen=True, slots=True)
+class BookingReservation:
+    """Booking created by a reservation request."""
+
+    booking_id: int
+    """Identifier of the new booking."""
+    total_amount: Decimal
+    """Price of all reserved room nights."""
+
+
+@dataclass(frozen=True, slots=True)
+class Page:
+    """Slice of a list ordered by a stable key."""
+
+    limit: int
+    """Maximum number of items to return."""
+    offset: int
+    """Number of items to skip."""
+
+
+class BookingSort(StrEnum):
+    """Order of booking lists."""
+
+    newest = '-created_at'
+    """Most recently created bookings first."""
+    oldest = 'created_at'
+    """Earliest created bookings first."""
+    highest_total = '-total_amount'
+    """Most expensive bookings first."""
+    lowest_total = 'total_amount'
+    """Cheapest bookings first."""
+
+
+class RoomSort(StrEnum):
+    """Order of available rooms."""
+
+    cheapest = 'total_amount'
+    """Lowest price for the stay first."""
+    most_expensive = '-total_amount'
+    """Highest price for the stay first."""
+    largest = '-capacity'
+    """Rooms for the most guests first."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -382,6 +430,10 @@ class BookingValueByRoomType:
     """Number of non-cancelled room nights within the period."""
     total_amount: Decimal
     """Sum based on the rates agreed at booking time."""
+    revenue_rank: int
+    """Position of the category by total amount, starting from one."""
+    share_percent: Decimal
+    """Share of the category in the total amount of the period."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -394,6 +446,44 @@ class DailyBookingStatusChanges:
     """Status reached by the bookings."""
     event_count: int
     """Number of history entries for this status and day."""
+
+
+@dataclass(frozen=True, slots=True)
+class DailyPerformance:
+    """Sold rooms and revenue indicators for one night in a hotel."""
+
+    stay_date: date
+    """Date on which the night begins."""
+    rooms_in_service: int
+    """Number of rooms in the hotel's inventory on this date."""
+    rooms_sold: int
+    """Number of rooms sold for this night."""
+    room_revenue: Decimal
+    """Agreed price of the rooms sold for this night."""
+    occupancy_percent: Decimal | None
+    """Share of sold rooms as a percentage, if the hotel has rooms."""
+    average_daily_rate: Decimal | None
+    """Average price of a sold room, if any room was sold."""
+    revenue_per_available_room: Decimal | None
+    """Revenue divided by rooms in service, if the hotel has rooms."""
+    revenue_per_available_room_7d: Decimal | None
+    """Average revenue per available room over this and the six previous nights."""
+    refreshed_at: datetime | None
+    """Time when the underlying statistics were last rebuilt."""
+
+
+@dataclass(frozen=True, slots=True)
+class GuestCancellations:
+    """Guest who cancelled bookings repeatedly in the report period."""
+
+    guest_id: int
+    """Guest identifier."""
+    full_name: str
+    """Guest's full name."""
+    cancellations: int
+    """Number of bookings cancelled in the period."""
+    last_cancelled_at: datetime
+    """Time of the latest cancellation in the period."""
 
 
 @dataclass(frozen=True, slots=True)

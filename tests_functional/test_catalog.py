@@ -1,3 +1,5 @@
+from datetime import date
+
 import httpx
 import pytest
 
@@ -73,14 +75,30 @@ def test_list_rooms_limits_results_to_the_requested_hotel(api: httpx.Client) -> 
     response = api.get(f'{CATALOG_URL}/hotels/2/rooms')
 
     assert response.status_code == 200
-    assert response.json() == [{'id': 4, 'hotel_id': 2, 'number': '101', 'room_type_id': 1, 'decommissioned_on': None}]
+    assert response.json() == [
+        {
+            'id': 4,
+            'hotel_id': 2,
+            'number': '101',
+            'room_type_id': 1,
+            'commissioned_on': '2030-07-01',
+            'decommissioned_on': None,
+        }
+    ]
 
 
 def test_create_room_allows_reusing_a_number_from_another_hotel(api: httpx.Client) -> None:
     response = api.post(f'{CATALOG_URL}/hotels/2/rooms', json={'number': '102', 'room_type_id': 2})
 
     assert response.status_code == 201
-    assert response.json() == {'id': 5, 'hotel_id': 2, 'number': '102', 'room_type_id': 2, 'decommissioned_on': None}
+    assert response.json() == {
+        'id': 5,
+        'hotel_id': 2,
+        'number': '102',
+        'room_type_id': 2,
+        'commissioned_on': date.today().isoformat(),
+        'decommissioned_on': None,
+    }
     assert api.get(f'{CATALOG_URL}/hotels/2/rooms').json()[-1] == response.json()
 
 
@@ -88,7 +106,14 @@ def test_update_room_changes_number_and_type(api: httpx.Client) -> None:
     response = api.put(f'{CATALOG_URL}/hotels/1/rooms/2', json={'number': '103', 'room_type_id': 2})
 
     assert response.status_code == 200
-    assert response.json() == {'id': 2, 'hotel_id': 1, 'number': '103', 'room_type_id': 2, 'decommissioned_on': None}
+    assert response.json() == {
+        'id': 2,
+        'hotel_id': 1,
+        'number': '103',
+        'room_type_id': 2,
+        'commissioned_on': '2030-07-01',
+        'decommissioned_on': None,
+    }
     assert api.get(f'{CATALOG_URL}/hotels/1/rooms').json()[1] == response.json()
 
 
@@ -144,6 +169,28 @@ def test_update_room_changes_number_and_type(api: httpx.Client) -> None:
             'duplicate_guest',
             id='email-collision-ignores-case',
         ),
+        pytest.param(
+            'POST',
+            '/rooms/2/rates',
+            {'valid_from': '2020-01-01', 'nightly_rate': '4700.00'},
+            422,
+            'rate_in_past',
+            id='backdated-rate',
+        ),
+        pytest.param('GET', '/hotels/999', None, 404, 'not_found', id='missing-hotel'),
+        pytest.param('GET', '/room-types/999', None, 404, 'not_found', id='missing-room-type'),
+        pytest.param('GET', '/hotels/2/rooms/1', None, 404, 'not_found', id='room-of-another-hotel'),
+        pytest.param('DELETE', '/room-types/1', None, 409, 'room_type_in_use', id='room-type-in-use'),
+        pytest.param('GET', '/guests/999', None, 404, 'not_found', id='missing-guest'),
+        pytest.param(
+            'PUT',
+            '/guests/1',
+            {'full_name': 'Анна Волкова', 'email': 'IVAN@example.org'},
+            409,
+            'duplicate_guest',
+            id='guest-email-taken',
+        ),
+        pytest.param('DELETE', '/guests/2', None, 409, 'guest_in_use', id='guest-with-bookings'),
     ],
 )
 def test_catalog_rejects_invalid_operation(
@@ -183,6 +230,26 @@ def test_available_rooms_excludes_reservations_and_counts_nights(api: httpx.Clie
     ]
 
 
+@pytest.mark.parametrize(
+    ('params', 'room_ids'),
+    [
+        pytest.param({}, [1, 4, 2, 3], id='cheapest-first'),
+        pytest.param({'sort': '-total_amount', 'limit': 2}, [3, 2], id='most-expensive-first-page'),
+        pytest.param({'sort': '-total_amount', 'limit': 2, 'offset': 2}, [4, 1], id='most-expensive-second-page'),
+        pytest.param({'sort': '-capacity', 'limit': 1}, [3], id='largest-first'),
+    ],
+)
+def test_available_rooms_can_be_sorted_and_paged(
+    *, api: httpx.Client, params: dict[str, object], room_ids: list[int]
+) -> None:
+    search = {'city': 'Казань', 'check_in': '2030-07-20', 'check_out': '2030-07-22', 'guest_count': 1}
+
+    response = api.get(f'{CATALOG_URL}/rooms/available', params={**search, **params})
+
+    assert response.status_code == 200
+    assert [room['room_id'] for room in response.json()] == room_ids
+
+
 def test_available_rooms_rejects_a_zero_night_stay(api: httpx.Client) -> None:
     response = api.get(
         f'{CATALOG_URL}/rooms/available',
@@ -198,6 +265,51 @@ def test_create_guest_normalizes_email(api: httpx.Client) -> None:
 
     assert response.status_code == 201
     assert response.json() == {'id': 4, 'full_name': 'Ольга Орлова', 'email': 'olga@example.org', 'phone': None}
+
+
+def test_get_hotel_returns_its_card(api: httpx.Client) -> None:
+    response = api.get(f'{CATALOG_URL}/hotels/2')
+
+    assert response.status_code == 200
+    assert response.json() == {'id': 2, 'name': 'Гостиный двор', 'city': 'Казань'}
+
+
+def test_room_and_room_type_cards_can_be_read(api: httpx.Client) -> None:
+    room = api.get(f'{CATALOG_URL}/hotels/1/rooms/2')
+    room_type = api.get(f'{CATALOG_URL}/room-types/2')
+
+    assert room.status_code == room_type.status_code == 200
+    assert (room.json()['id'], room.json()['number'], room.json()['room_type_id']) == (2, '102', 1)
+    assert room_type.json() == {'id': 2, 'name': 'Семейный', 'capacity': 4}
+
+
+def test_guest_card_can_be_read_updated_and_deleted(api: httpx.Client) -> None:
+    card = api.get(f'{CATALOG_URL}/guests/1')
+    updated = api.put(
+        f'{CATALOG_URL}/guests/1',
+        json={'full_name': 'Анна Волкова-Орлова', 'email': 'Anna.V@Example.org', 'phone': '+79001234599'},
+    )
+    deleted = api.delete(f'{CATALOG_URL}/guests/1')
+
+    assert card.json() == {'id': 1, 'full_name': 'Анна Волкова', 'email': 'anna@example.org', 'phone': '+79001234501'}
+    assert updated.status_code == 200
+    assert updated.json() == {
+        'id': 1,
+        'full_name': 'Анна Волкова-Орлова',
+        'email': 'anna.v@example.org',
+        'phone': '+79001234599',
+    }
+    assert deleted.status_code == 204
+    assert api.get(f'{CATALOG_URL}/guests/1').status_code == 404
+
+
+def test_unused_room_type_can_be_deleted(api: httpx.Client) -> None:
+    created = api.post(f'{CATALOG_URL}/room-types', json={'name': 'Люкс', 'capacity': 2}).json()
+
+    response = api.delete(f'{CATALOG_URL}/room-types/{created["id"]}')
+
+    assert response.status_code == 204
+    assert [room_type['id'] for room_type in api.get(f'{CATALOG_URL}/room-types').json()] == [1, 2]
 
 
 def test_rate_changes_at_start_of_new_version(api: httpx.Client) -> None:

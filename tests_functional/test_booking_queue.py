@@ -82,7 +82,7 @@ def test_competing_requests_create_one_booking(
     accepted, rejected = sorted(responses, key=lambda response: response.status_code)
 
     assert accepted.status_code == 200
-    assert accepted.json() == {'status': 'ok'}
+    assert accepted.json() == {'status': 'ok', 'booking_id': 5, 'total_amount': '8400.00'}
     assert rejected.status_code == 409
     assert rejected.json()['code'] == 'rooms_unavailable'
     (booking,) = api.get('/api/v1/guests/1/bookings').json()
@@ -135,7 +135,7 @@ def test_non_overlapping_reservations_hold_the_same_room(*, api: httpx.Client) -
     response = api.post(BOOKINGS_URL, json=next_stay)
 
     assert response.status_code == 200
-    assert response.json() == {'status': 'ok'}
+    assert response.json() == {'status': 'ok', 'booking_id': 6, 'total_amount': '8400.00'}
     assert [booking['status'] for booking in api.get('/api/v1/guests/1/bookings').json()] == ['pending', 'pending']
 
 
@@ -220,9 +220,22 @@ def test_booking_checkout_starts_housekeeping_workflow(
     assert finished.json()['status'] == 'done'
 
 
+def test_worker_schedules_statistics_refresh(*, database: TestDatabase, worker: Worker) -> None:
+    schedules_sql = "SELECT expression FROM pgqueuer_schedules WHERE entrypoint = 'refresh_hotel_daily_stats'"
+    with worker:
+        wait_until(
+            ready=lambda: bool(database.fetch(query=schedules_sql)),
+            description='the worker to register the statistics refresh',
+            timeout=20,
+        )
+
+    assert database.fetch(query=schedules_sql) == [{'expression': '*/5 * * * *'}]
+
+
 def _fail_notifications(*, database: TestDatabase, attempts: int) -> None:
     database.execute(f"""
         CREATE SEQUENCE notification_attempt;
+        GRANT USAGE ON SEQUENCE notification_attempt TO hotel_app;
         CREATE FUNCTION public.pg_notify(target text, message text) RETURNS void LANGUAGE plpgsql AS $$
         BEGIN
             IF target = 'booking_reserved' THEN
@@ -259,7 +272,7 @@ async def _receive_notification(*, database: TestDatabase, worker: Worker) -> st
 def _submit_booking(api: httpx.Client) -> None:
     response = api.post(BOOKINGS_URL, json=BOOKING_REQUEST)
     assert response.status_code == 200
-    assert response.json() == {'status': 'ok'}
+    assert response.json() == {'status': 'ok', 'booking_id': 5, 'total_amount': '8400.00'}
 
 
 def _wait_for_empty_queue(database: TestDatabase) -> None:

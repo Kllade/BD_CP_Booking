@@ -1,6 +1,6 @@
 import asyncpg
 
-from hotel_booking.domain import Conflict, InvalidRequest
+from hotel_booking.domain import Conflict, InvalidRequest, Page
 from hotel_booking.finance import PaymentAmount, PaymentMethod, Refund, RefundReason, RefundStatus
 from hotel_booking.repositories import payments as payment_repo
 from hotel_booking.repositories import refunds as refund_repo
@@ -36,10 +36,10 @@ async def settle_overpayment(
 
 
 async def list_hotel_refunds(
-    *, connection: asyncpg.Connection, hotel_id: int, status: RefundStatus | None
+    *, connection: asyncpg.Connection, hotel_id: int, status: RefundStatus | None, page: Page
 ) -> list[Refund]:
     await catalog.require_hotel(connection=connection, hotel_id=hotel_id)
-    return await refund_repo.list_hotel_refunds(connection=connection, hotel_id=hotel_id, status=status)
+    return await refund_repo.list_hotel_refunds(connection=connection, hotel_id=hotel_id, status=status, page=page)
 
 
 async def complete_refund(

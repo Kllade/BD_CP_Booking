@@ -73,14 +73,18 @@ def test_cancel_booking_records_acting_employee(api: httpx.Client) -> None:
     assert (history[-1]['new_status'], history[-1]['changed_by']) == ('cancelled', 3)
 
 
-def test_cleaning_can_only_be_finished_by_assignee(api: httpx.Client) -> None:
+@pytest.mark.parametrize(
+    'status',
+    [pytest.param('done', id='finish-by-another'), pytest.param('in_progress', id='restart-by-another')],
+)
+def test_cleaning_can_only_be_continued_by_assignee(*, api: httpx.Client, status: str) -> None:
     room_path = f'{API}/bookings/2/rooms/3'
     assert api.post(f'{room_path}/check-in', json={'staff_id': 1}).status_code == 200
     assert api.post(f'{room_path}/check-out', json={'staff_id': 1}).status_code == 200
     task_path = f'{API}/housekeeping-tasks/2'
     started = api.patch(task_path, json={'status': 'in_progress', 'staff_id': 2})
 
-    response = api.patch(task_path, json={'status': 'done', 'staff_id': 3})
+    response = api.patch(task_path, json={'status': status, 'staff_id': 3})
 
     assert started.status_code == 200
     assert started.json()['assigned_to'] == 2

@@ -144,3 +144,5 @@ class DailyPayments:
     """Refunds completed on this date."""
     net_amount: Decimal
     """Payments received minus money returned on this date."""
+    cumulative_net_amount: Decimal
+    """Net amount from the start of the period through this date."""

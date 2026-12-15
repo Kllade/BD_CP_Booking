@@ -1,14 +1,19 @@
+from datetime import date
+
 import asyncpg
 
 from hotel_booking.domain import (
     BookingDetails,
     BookingPosition,
     BookingRequest,
+    BookingReservation,
+    BookingSort,
     BookingStatus,
     BookingStatusChange,
     BookingSummary,
     Conflict,
     InvalidRequest,
+    Page,
     RoomPrice,
 )
 from hotel_booking.finance import RefundReason
@@ -24,6 +29,8 @@ CANCELLABLE_ROOM_STATUSES: frozenset[BookingStatus] = CANCELLABLE_BOOKING_STATUS
 
 def validate_request(request: BookingRequest) -> None:
     validate_dates(check_in=request.check_in, check_out=request.check_out)
+    if request.check_in < date.today():
+        raise InvalidRequest(code='past_check_in', message='Дата заезда уже прошла')
     if not request.room_ids or len(set(request.room_ids)) != len(request.room_ids):
         raise InvalidRequest(code='invalid_room_ids', message='Выберите номера без повторов')
     if request.guest_count < 1:
@@ -40,6 +47,8 @@ async def quote_available_rooms(*, connection: asyncpg.Connection, request: Book
     )
     if len(quotes) != len(request.room_ids):
         raise InvalidRequest(code='invalid_rooms', message='Все выбранные номера должны быть в указанной гостинице')
+    if any(quote.commissioned_on > request.check_in for quote in quotes):
+        raise Conflict(code='room_not_commissioned', message='Один из номеров ещё не введён в фонд на выбранные даты')
     if any(quote.decommissioned_on is not None and request.check_out > quote.decommissioned_on for quote in quotes):
         raise Conflict(code='room_decommissioned', message='Один из номеров выведен из продажи на выбранные даты')
     if sum(quote.capacity for quote in quotes) < request.guest_count:
@@ -54,7 +63,7 @@ async def quote_available_rooms(*, connection: asyncpg.Connection, request: Book
     return prices
 
 
-async def reserve_booking(*, connection: asyncpg.Connection, request: BookingRequest) -> int:
+async def reserve_booking(*, connection: asyncpg.Connection, request: BookingRequest) -> BookingReservation:
     """Reserve rooms in the caller's transaction."""
     validate_request(request)
     await catalog.require_guest(connection=connection, guest_id=request.guest_id)
@@ -74,16 +83,19 @@ async def reserve_booking(*, connection: asyncpg.Connection, request: BookingReq
         check_out=request.check_out,
         prices=prices,
     )
-    return booking_id
+    total_amount = await booking_repo.get_total(connection=connection, booking_id=booking_id)
+    return BookingReservation(booking_id=booking_id, total_amount=total_amount)
 
 
 async def get_booking(*, connection: asyncpg.Connection, booking_id: int) -> BookingDetails:
     return await _get_details(connection=connection, booking_id=booking_id)
 
 
-async def guest_bookings(*, connection: asyncpg.Connection, guest_id: int) -> list[BookingSummary]:
+async def guest_bookings(
+    *, connection: asyncpg.Connection, guest_id: int, sort: BookingSort, page: Page
+) -> list[BookingSummary]:
     await catalog.require_guest(connection=connection, guest_id=guest_id)
-    return await booking_repo.list_bookings(connection=connection, guest_id=guest_id)
+    return await booking_repo.list_bookings(connection=connection, guest_id=guest_id, sort=sort, page=page)
 
 
 async def hotel_bookings(
@@ -91,9 +103,13 @@ async def hotel_bookings(
     connection: asyncpg.Connection,
     hotel_id: int,
     status: BookingStatus | None,
+    sort: BookingSort,
+    page: Page,
 ) -> list[BookingSummary]:
     await catalog.require_hotel(connection=connection, hotel_id=hotel_id)
-    return await booking_repo.list_bookings(connection=connection, hotel_id=hotel_id, status=status)
+    return await booking_repo.list_bookings(
+        connection=connection, hotel_id=hotel_id, status=status, sort=sort, page=page
+    )
 
 
 async def get_history(*, connection: asyncpg.Connection, booking_id: int) -> list[BookingStatusChange]:
@@ -101,22 +117,9 @@ async def get_history(*, connection: asyncpg.Connection, booking_id: int) -> lis
     return require_found(result=history, message='Бронь не найдена')
 
 
-async def change_status(
-    *,
-    connection: asyncpg.Connection,
-    booking_id: int,
-    previous_status: BookingStatus,
-    new_status: BookingStatus,
-    changed_by: int | None,
-) -> None:
-    await booking_repo.update_status(connection=connection, booking_id=booking_id, status=new_status)
-    await booking_repo.append_history(
-        connection=connection,
-        booking_id=booking_id,
-        previous_status=previous_status,
-        new_status=new_status,
-        changed_by=changed_by,
-    )
+async def change_status(*, connection: asyncpg.Connection, booking_id: int, status: BookingStatus) -> None:
+    """Change the status; a trigger journals it with the employee verified in this transaction."""
+    await booking_repo.update_status(connection=connection, booking_id=booking_id, status=status)
 
 
 async def decide_booking(
@@ -139,13 +142,7 @@ async def decide_booking(
             await refunds.settle_overpayment(
                 connection=connection, booking_id=booking_id, reason=RefundReason.booking_cancelled
             )
-        await change_status(
-            connection=connection,
-            booking_id=booking_id,
-            previous_status=current,
-            new_status=decision,
-            changed_by=staff_id,
-        )
+        await change_status(connection=connection, booking_id=booking_id, status=decision)
         return await _get_details(connection=connection, booking_id=booking_id)
 
 
@@ -159,13 +156,7 @@ async def cancel_booking(*, connection: asyncpg.Connection, booking_id: int, sta
         if current not in CANCELLABLE_BOOKING_STATUSES:
             raise Conflict(code='invalid_booking_state', message='Бронь целиком можно отменить до заселения')
         await _cancel_all_positions(connection=connection, booking_id=booking_id)
-        await change_status(
-            connection=connection,
-            booking_id=booking_id,
-            previous_status=current,
-            new_status=BookingStatus.cancelled,
-            changed_by=staff_id,
-        )
+        await change_status(connection=connection, booking_id=booking_id, status=BookingStatus.cancelled)
         await refunds.settle_overpayment(
             connection=connection, booking_id=booking_id, reason=RefundReason.booking_cancelled
         )
@@ -187,33 +178,19 @@ async def cancel_room(
         if stay is not None or current not in CANCELLABLE_ROOM_STATUSES:
             raise Conflict(code='invalid_booking_state', message='Отменить номер можно до заселения')
         await booking_repo.cancel_positions(connection=connection, booking_id=booking_id, room_ids=[room_id])
-        await reconcile_status(connection=connection, booking_id=booking_id, current=current, changed_by=staff_id)
+        await reconcile_status(connection=connection, booking_id=booking_id, current=current)
         await refunds.settle_overpayment(
             connection=connection, booking_id=booking_id, reason=RefundReason.room_cancelled, room_id=room_id
         )
         return await _get_details(connection=connection, booking_id=booking_id)
 
 
-async def reconcile_status(
-    *, connection: asyncpg.Connection, booking_id: int, current: BookingStatus, changed_by: int | None
-) -> None:
+async def reconcile_status(*, connection: asyncpg.Connection, booking_id: int, current: BookingStatus) -> None:
     counts = await booking_repo.get_position_counts(connection=connection, booking_id=booking_id)
     if counts.active == 0:
-        await change_status(
-            connection=connection,
-            booking_id=booking_id,
-            previous_status=current,
-            new_status=BookingStatus.cancelled,
-            changed_by=changed_by,
-        )
+        await change_status(connection=connection, booking_id=booking_id, status=BookingStatus.cancelled)
     elif current == BookingStatus.checked_in and counts.unfinished == 0:
-        await change_status(
-            connection=connection,
-            booking_id=booking_id,
-            previous_status=current,
-            new_status=BookingStatus.checked_out,
-            changed_by=changed_by,
-        )
+        await change_status(connection=connection, booking_id=booking_id, status=BookingStatus.checked_out)
 
 
 async def require_position(*, connection: asyncpg.Connection, booking_id: int, room_id: int) -> BookingPosition:

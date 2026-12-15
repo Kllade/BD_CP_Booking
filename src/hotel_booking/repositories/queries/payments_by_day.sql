@@ -23,12 +23,16 @@ refunded AS (
     WHERE booking.hotel_id = $1 AND refund.status = 'completed'
       AND refund.completed_at >= period.starts_at AND refund.completed_at < period.ends_at
     GROUP BY event_date
+),
+daily AS (
+    SELECT days.event_date,
+           COALESCE(paid.amount, 0.00) AS paid_amount,
+           COALESCE(refunded.amount, 0.00) AS refunded_amount,
+           COALESCE(paid.amount, 0.00) - COALESCE(refunded.amount, 0.00) AS net_amount
+    FROM days
+    LEFT JOIN paid USING (event_date)
+    LEFT JOIN refunded USING (event_date)
 )
-SELECT days.event_date,
-       COALESCE(paid.amount, 0.00) AS paid_amount,
-       COALESCE(refunded.amount, 0.00) AS refunded_amount,
-       COALESCE(paid.amount, 0.00) - COALESCE(refunded.amount, 0.00) AS net_amount
-FROM days
-LEFT JOIN paid USING (event_date)
-LEFT JOIN refunded USING (event_date)
-ORDER BY days.event_date;
+SELECT *, sum(net_amount) OVER (ORDER BY event_date) AS cumulative_net_amount
+FROM daily
+ORDER BY event_date;

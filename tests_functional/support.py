@@ -8,9 +8,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
+from urllib.parse import urlsplit
 
 import asyncpg
 from pgqueuer import AsyncpgDriver, Queries
+
+APP_DB_PASSWORD: str = 'hotel-app-test-password'
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,7 +23,14 @@ class TestDatabase:
     __test__: ClassVar[bool] = False
 
     dsn: str
-    """Connection URI for this test database."""
+    """Connection URI of the database owner."""
+
+    @property
+    def app_dsn(self) -> str:
+        """Connection URI of the application role, which the API and the worker use."""
+        url = urlsplit(self.dsn)
+        host = url.netloc.rpartition('@')[2]
+        return url._replace(netloc=f'hotel_app:{APP_DB_PASSWORD}@{host}').geturl()
 
     def execute(self, query: str) -> None:
         asyncio.run(self._execute(query))
@@ -43,6 +53,16 @@ class TestDatabase:
             await connection.close()
 
 
+def run_command(*, database: TestDatabase, command: str, arguments: tuple[str, ...] = ()) -> None:
+    """Run a project console script as the database owner."""
+    subprocess.run(
+        [str(Path(sys.executable).with_name(command)), *arguments],
+        env={**os.environ, 'DATABASE_URL': database.dsn, 'APP_DB_PASSWORD': APP_DB_PASSWORD},
+        check=True,
+        timeout=30,
+    )
+
+
 async def publish_job(*, database: TestDatabase, entrypoint: str, payload: bytes) -> None:
     connection = await asyncpg.connect(database.dsn)
     try:
@@ -59,7 +79,7 @@ def application_process(
     log_path: Path,
     pass_fds: tuple[int, ...] = (),
 ) -> Iterator[subprocess.Popen[bytes]]:
-    environment = {**os.environ, 'DATABASE_URL': database.dsn}
+    environment = {**os.environ, 'DATABASE_URL': database.app_dsn}
     with log_path.open('wb') as log:
         process = subprocess.Popen(
             [sys.executable, *arguments],

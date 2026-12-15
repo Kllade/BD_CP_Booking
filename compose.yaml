@@ -4,7 +4,9 @@ x-backend: &backend
   image: hotel-booking:local
   build: .
   environment:
-    DATABASE_URL: "postgresql://hotel_booking:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/hotel_booking"
+    DATABASE_URL: "postgresql://hotel_app:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}@db:5432/hotel_booking"
+
+x-owner-url: &owner-url "postgresql://hotel_booking:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/hotel_booking"
 
 services:
   db:
@@ -16,19 +18,30 @@ services:
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "hotel_booking", "-d", "hotel_booking"]
       interval: 3s
       timeout: 3s
       retries: 20
 
-  queue-init:
+  migrate:
     <<: *backend
-    command: ["hotel-booking-init-queue"]
+    command: ["hotel-booking-migrate"]
+    environment:
+      DATABASE_URL: *owner-url
+      APP_DB_PASSWORD: "${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}"
     depends_on:
       db:
         condition: service_healthy
+
+  queue-init:
+    <<: *backend
+    command: ["hotel-booking-init-queue"]
+    environment:
+      DATABASE_URL: *owner-url
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
   api:
     <<: *backend

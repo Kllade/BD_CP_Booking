@@ -71,6 +71,8 @@ class RoomResponse(RoomRequest):
     """Идентификатор номера."""
     hotel_id: int
     """Идентификатор гостиницы, в которой находится номер."""
+    commissioned_on: date
+    """Первый день, с которого номер входит в фонд гостиницы."""
     decommissioned_on: date | None
     """Первый день, с которого номер снят с продажи."""
 
@@ -189,6 +191,10 @@ class BookingAcceptedResponse(ApiModel):
 
     status: Literal['ok']
     """Бронь создана в статусе pending, уведомление поставлено в очередь."""
+    booking_id: int
+    """Идентификатор созданной брони."""
+    total_amount: Decimal
+    """Стоимость всех забронированных ночей."""
 
 
 class BookingSummaryResponse(ApiModel):
@@ -328,8 +334,48 @@ class BookingValueResponse(ApiModel):
     """Текущее название типа номера."""
     booked_nights: int
     """Количество неотменённых ночей, попавших в период."""
+    revenue_rank: int
+    """Место типа номера по сумме, начиная с первого."""
+    share_percent: Decimal
+    """Доля типа номера в общей сумме за период, в процентах."""
     total_amount: Decimal
     """Сумма за эти ночи по зафиксированному в бронях тарифу."""
+
+
+class DailyPerformanceResponse(ApiModel):
+    """Продажи и доходность номерного фонда за одну ночь."""
+
+    stay_date: date
+    """Дата начала ночи."""
+    rooms_in_service: int
+    """Число номеров в фонде гостиницы на эту дату."""
+    rooms_sold: int
+    """Число проданных на эту ночь номеров."""
+    room_revenue: Decimal
+    """Согласованная стоимость проданных на эту ночь номеров."""
+    occupancy_percent: Decimal | None
+    """Процент проданных номеров, если в гостинице есть номера."""
+    average_daily_rate: Decimal | None
+    """Средняя цена проданного номера (ADR), если номера продавались."""
+    revenue_per_available_room: Decimal | None
+    """Доход на номер в фонде (RevPAR), если в гостинице есть номера."""
+    revenue_per_available_room_7d: Decimal | None
+    """Скользящее среднее RevPAR за эту и шесть предыдущих ночей."""
+    refreshed_at: datetime | None
+    """Время последнего пересчёта статистики продаж, на которой построен отчёт."""
+
+
+class GuestCancellationsResponse(ApiModel):
+    """Гость, который несколько раз отменял брони за период."""
+
+    guest_id: int
+    """Идентификатор гостя."""
+    full_name: str
+    """Полное имя гостя."""
+    cancellations: int
+    """Число отменённых за период броней."""
+    last_cancelled_at: datetime
+    """Время последней отмены за период."""
 
 
 class DailyStatusChangesResponse(ApiModel):
@@ -475,6 +521,8 @@ class DailyPaymentsResponse(ApiModel):
     """Сумма проведённых возвратов за день."""
     net_amount: Decimal
     """Разница между оплатами и возвратами за день."""
+    cumulative_net_amount: Decimal
+    """Разница между оплатами и возвратами с начала периода по этот день."""
 
 
 class StaffActivityResponse(ApiModel):

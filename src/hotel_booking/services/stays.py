@@ -6,6 +6,7 @@ from hotel_booking.domain import (
     HousekeepingStatus,
     HousekeepingTask,
     LockedBooking,
+    Page,
     RoomReadiness,
     RoomStay,
 )
@@ -37,13 +38,7 @@ async def check_in(*, connection: asyncpg.Connection, booking_id: int, room_id: 
             connection=connection, booking_id=booking_id, room_id=room_id, staff_id=staff_id
         )
         if current == BookingStatus.confirmed:
-            await bookings.change_status(
-                connection=connection,
-                booking_id=booking_id,
-                previous_status=current,
-                new_status=BookingStatus.checked_in,
-                changed_by=staff_id,
-            )
+            await bookings.change_status(connection=connection, booking_id=booking_id, status=BookingStatus.checked_in)
         return result
 
 
@@ -61,9 +56,7 @@ async def check_out(*, connection: asyncpg.Connection, booking_id: int, room_id:
             raise Conflict(code='check_out_not_allowed', message='Бронь должна быть в статусе проживания')
         closed = await stay_repo.close_stay(connection=connection, stay_id=stay.id, staff_id=staff_id)
         await stay_repo.create_cleaning_task(connection=connection, stay_id=stay.id)
-        await bookings.reconcile_status(
-            connection=connection, booking_id=booking_id, current=current, changed_by=staff_id
-        )
+        await bookings.reconcile_status(connection=connection, booking_id=booking_id, current=current)
         return closed
 
 
@@ -72,9 +65,10 @@ async def list_cleaning_tasks(
     connection: asyncpg.Connection,
     hotel_id: int,
     status: HousekeepingStatus | None,
+    page: Page,
 ) -> list[HousekeepingTask]:
     await catalog.require_hotel(connection=connection, hotel_id=hotel_id)
-    return await stay_repo.list_cleaning_tasks(connection=connection, hotel_id=hotel_id, status=status)
+    return await stay_repo.list_cleaning_tasks(connection=connection, hotel_id=hotel_id, status=status, page=page)
 
 
 async def change_cleaning_status(
@@ -93,8 +87,8 @@ async def change_cleaning_status(
         )
         task = await _get_cleaning_task(connection=connection, task_id=task_id)
         current = task.status
-        if status == HousekeepingStatus.done and task.assigned_to is not None and task.assigned_to != staff_id:
-            raise Conflict(code='cleaning_assigned_to_other', message='Уборку завершает тот, кто её начал')
+        if task.assigned_to is not None and task.assigned_to != staff_id:
+            raise Conflict(code='cleaning_assigned_to_other', message='Уборку ведёт другой сотрудник')
         if current == status:
             return task
         if (current, status) not in CLEANING_TRANSITIONS:

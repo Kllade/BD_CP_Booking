@@ -1,6 +1,6 @@
 import asyncpg
 
-from hotel_booking.domain import HousekeepingStatus, HousekeepingTask, RoomReadiness, RoomStay
+from hotel_booking.domain import HousekeepingStatus, HousekeepingTask, Page, RoomReadiness, RoomStay
 from hotel_booking.repositories.mappers import housekeeping_task_mapper, room_stay_mapper
 
 HOUSEKEEPING_FIELDS: str = 'task.*, stay.booking_id, stay.room_id, room.hotel_id'
@@ -71,15 +71,19 @@ async def list_cleaning_tasks(
     connection: asyncpg.Connection,
     hotel_id: int,
     status: HousekeepingStatus | None,
+    page: Page,
 ) -> list[HousekeepingTask]:
     rows = await connection.fetch(
         f"""
         {HOUSEKEEPING_SQL}
         WHERE room.hotel_id = $1 AND ($2::housekeeping_status IS NULL OR task.status = $2)
         ORDER BY task.created_at, task.id
+        LIMIT $3 OFFSET $4
         """,
         hotel_id,
         status,
+        page.limit,
+        page.offset,
     )
     return [housekeeping_task_mapper(row) for row in rows]
 

@@ -1,5 +1,6 @@
 import asyncpg
 
+from hotel_booking.domain import Page
 from hotel_booking.finance import PaymentAmount, Refund, RefundReason, RefundStatus
 from hotel_booking.repositories.mappers import refund_mapper
 
@@ -14,6 +15,7 @@ async def list_hotel_refunds(
     connection: asyncpg.Connection,
     hotel_id: int,
     status: RefundStatus | None,
+    page: Page,
 ) -> list[Refund]:
     rows = await connection.fetch(
         """
@@ -22,9 +24,12 @@ async def list_hotel_refunds(
         JOIN bookings AS booking ON booking.id = refund.booking_id
         WHERE booking.hotel_id = $1 AND ($2::refund_status IS NULL OR refund.status = $2)
         ORDER BY refund.created_at, refund.id
+        LIMIT $3 OFFSET $4
         """,
         hotel_id,
         status,
+        page.limit,
+        page.offset,
     )
     return [refund_mapper(row) for row in rows]
 
@@ -81,7 +86,8 @@ async def complete_refund(
     row = await connection.fetchrow(
         """
         UPDATE refunds
-        SET status = 'completed', completed_at = statement_timestamp(), processed_by = $2, provider_ref = $3
+        SET status = 'completed', completed_at = GREATEST(created_at, statement_timestamp()),
+            processed_by = $2, provider_ref = $3
         WHERE id = $1
         RETURNING *
         """,

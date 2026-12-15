@@ -2,7 +2,7 @@ from fastapi import APIRouter
 
 from hotel_booking.domain import HousekeepingStatus
 from hotel_booking.services import stays
-from hotel_booking.web.dependencies import Connection, PathId
+from hotel_booking.web.dependencies import Connection, Pagination, PathId
 from hotel_booking.web.mappers import response_list_mapper, response_mapper
 from hotel_booking.web.schemas import HousekeepingRequest, HousekeepingResponse, StaffActionRequest, StayResponse
 
@@ -34,9 +34,10 @@ async def list_housekeeping_tasks(
     *,
     connection: Connection,
     hotel_id: PathId,
+    page: Pagination,
     status: HousekeepingStatus | None = None,
 ) -> list[HousekeepingResponse]:
-    tasks = await stays.list_cleaning_tasks(connection=connection, hotel_id=hotel_id, status=status)
+    tasks = await stays.list_cleaning_tasks(connection=connection, hotel_id=hotel_id, status=status, page=page)
     return response_list_mapper(model=HousekeepingResponse, entities=tasks)
 
 

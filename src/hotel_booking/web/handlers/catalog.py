@@ -1,9 +1,10 @@
 from datetime import date
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Response, status
 
+from hotel_booking.domain import RoomSort
 from hotel_booking.services import catalog
-from hotel_booking.web.dependencies import Connection, PathId, Pool
+from hotel_booking.web.dependencies import Connection, Pagination, PathId, Pool
 from hotel_booking.web.mappers import response_list_mapper, response_mapper
 from hotel_booking.web.schemas import (
     AvailableRoomResponse,
@@ -37,6 +38,12 @@ async def create_hotel(*, connection: Connection, request: HotelRequest) -> Hote
     return response_mapper(model=HotelResponse, entity=hotel)
 
 
+@router.get('/hotels/{hotel_id}')
+async def get_hotel(*, connection: Connection, hotel_id: PathId) -> HotelResponse:
+    hotel = await catalog.get_hotel(connection=connection, hotel_id=hotel_id)
+    return response_mapper(model=HotelResponse, entity=hotel)
+
+
 @router.put('/hotels/{hotel_id}')
 async def update_hotel(*, connection: Connection, hotel_id: PathId, request: HotelRequest) -> HotelResponse:
     hotel = await catalog.update_hotel(connection=connection, hotel_id=hotel_id, name=request.name, city=request.city)
@@ -54,6 +61,12 @@ async def create_room_type(*, connection: Connection, request: RoomTypeRequest) 
     return response_mapper(model=RoomTypeResponse, entity=room_type)
 
 
+@router.get('/room-types/{type_id}')
+async def get_room_type(*, connection: Connection, type_id: PathId) -> RoomTypeResponse:
+    room_type = await catalog.get_room_type(connection=connection, type_id=type_id)
+    return response_mapper(model=RoomTypeResponse, entity=room_type)
+
+
 @router.put('/room-types/{type_id}')
 async def update_room_type(*, connection: Connection, type_id: PathId, request: RoomTypeRequest) -> RoomTypeResponse:
     room_type = await catalog.update_room_type(
@@ -63,6 +76,12 @@ async def update_room_type(*, connection: Connection, type_id: PathId, request: 
         capacity=request.capacity,
     )
     return response_mapper(model=RoomTypeResponse, entity=room_type)
+
+
+@router.delete('/room-types/{type_id}', status_code=status.HTTP_204_NO_CONTENT, summary='Удалить неиспользуемый тип')
+async def delete_room_type(*, connection: Connection, type_id: PathId) -> Response:
+    await catalog.delete_room_type(connection=connection, type_id=type_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get('/hotels/{hotel_id}/rooms')
@@ -79,6 +98,12 @@ async def create_room(*, pool: Pool, hotel_id: PathId, request: RoomRequest) -> 
         room_type_id=request.room_type_id,
         number=request.number,
     )
+    return response_mapper(model=RoomResponse, entity=room)
+
+
+@router.get('/hotels/{hotel_id}/rooms/{room_id}')
+async def get_room(*, connection: Connection, hotel_id: PathId, room_id: PathId) -> RoomResponse:
+    room = await catalog.get_room(connection=connection, hotel_id=hotel_id, room_id=room_id)
     return response_mapper(model=RoomResponse, entity=room)
 
 
@@ -100,6 +125,15 @@ async def update_room(
     return response_mapper(model=RoomResponse, entity=room)
 
 
+@router.delete(
+    '/hotels/{hotel_id}/rooms/{room_id}', status_code=status.HTTP_204_NO_CONTENT, summary='Удалить ошибочный номер'
+)
+async def delete_room(*, connection: Connection, hotel_id: PathId, room_id: PathId) -> Response:
+    """Удалить номер без броней вместе с его тарифами. Номер с историей выводится из фонда."""
+    await catalog.delete_room(connection=connection, hotel_id=hotel_id, room_id=room_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get('/rooms/available')
 async def list_available_rooms(
     *,
@@ -107,7 +141,9 @@ async def list_available_rooms(
     city: ShortText,
     check_in: date,
     check_out: date,
+    page: Pagination,
     guest_count: GuestCount = 1,
+    sort: RoomSort = RoomSort.cheapest,
 ) -> list[AvailableRoomResponse]:
     rooms = await catalog.list_available_rooms(
         connection=connection,
@@ -115,6 +151,8 @@ async def list_available_rooms(
         check_in=check_in,
         check_out=check_out,
         guest_count=guest_count,
+        sort=sort,
+        page=page,
     )
     return response_list_mapper(model=AvailableRoomResponse, entities=rooms)
 
@@ -158,3 +196,28 @@ async def create_guest(*, connection: Connection, request: GuestRequest) -> Gues
         connection=connection, full_name=request.full_name, email=request.email, phone=request.phone
     )
     return response_mapper(model=GuestResponse, entity=guest)
+
+
+@router.get('/guests/{guest_id}', tags=['guests'])
+async def get_guest(*, connection: Connection, guest_id: PathId) -> GuestResponse:
+    guest = await catalog.get_guest(connection=connection, guest_id=guest_id)
+    return response_mapper(model=GuestResponse, entity=guest)
+
+
+@router.put('/guests/{guest_id}', tags=['guests'])
+async def update_guest(*, connection: Connection, guest_id: PathId, request: GuestRequest) -> GuestResponse:
+    guest = await catalog.update_guest(
+        connection=connection,
+        guest_id=guest_id,
+        full_name=request.full_name,
+        email=request.email,
+        phone=request.phone,
+    )
+    return response_mapper(model=GuestResponse, entity=guest)
+
+
+@router.delete('/guests/{guest_id}', status_code=status.HTTP_204_NO_CONTENT, tags=['guests'])
+async def delete_guest(*, connection: Connection, guest_id: PathId) -> Response:
+    """Удалить гостя без броней."""
+    await catalog.delete_guest(connection=connection, guest_id=guest_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -35,6 +35,36 @@ from tests_functional.support import TestDatabase
             asyncpg.CheckViolationError,
             id='completed-cleaning-without-time',
         ),
+        pytest.param(
+            "INSERT INTO refunds (booking_id, payment_id, amount, reason) VALUES (1, 1, 99999, 'overpayment')",
+            asyncpg.CheckViolationError,
+            id='refunds-above-payment',
+        ),
+        pytest.param(
+            "INSERT INTO refunds (booking_id, payment_id, amount, reason) VALUES (4, 4, 100, 'overpayment')",
+            asyncpg.CheckViolationError,
+            id='refund-of-pending-payment',
+        ),
+        pytest.param(
+            'UPDATE refunds SET processed_by = NULL WHERE id = 1',
+            asyncpg.CheckViolationError,
+            id='completed-refund-without-employee',
+        ),
+        pytest.param(
+            "UPDATE refunds SET completed_at = '2000-01-01' WHERE id = 1",
+            asyncpg.CheckViolationError,
+            id='refund-completed-before-creation',
+        ),
+        pytest.param(
+            "INSERT INTO guests (full_name, email) VALUES ('Анна', 'Anna@Example.org')",
+            asyncpg.CheckViolationError,
+            id='email-not-lower-case',
+        ),
+        pytest.param(
+            "INSERT INTO room_rates (room_id, valid_from, nightly_rate) VALUES (1, '2020-01-01', 100)",
+            asyncpg.CheckViolationError,
+            id='backdated-rate',
+        ),
     ],
 )
 def test_database_rejects_inconsistent_data(

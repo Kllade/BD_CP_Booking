@@ -8,11 +8,13 @@ from hotel_booking.domain import (
     AvailableRoom,
     Guest,
     Hotel,
+    Page,
     Rate,
     RateHistoryEntry,
     RateVersion,
     Room,
     RoomQuote,
+    RoomSort,
     RoomType,
 )
 from hotel_booking.repositories.mappers import (
@@ -31,18 +33,18 @@ RATE_HISTORY_SQL: str = files('hotel_booking.repositories').joinpath('queries/ro
 RATE_ON_DATE_SQL: str = files('hotel_booking.repositories').joinpath('queries/room_rate_on_date.sql').read_text('utf-8')
 ROOM_QUOTES_SQL: str = """
     SELECT room.id AS room_id, room.hotel_id, room.number, hotel.name AS hotel_name, hotel.city,
-           room_type.name AS room_type, room_type.capacity, rate.nightly_rate, room.decommissioned_on
+           room_type.name AS room_type, room_type.capacity, rate.nightly_rate,
+           room.commissioned_on, room.decommissioned_on
     FROM rooms AS room
     JOIN hotels AS hotel ON hotel.id = room.hotel_id
     JOIN room_types AS room_type ON room_type.id = room.room_type_id
-    LEFT JOIN LATERAL (
-        SELECT nightly_rate
-        FROM room_rates
-        WHERE room_id = room.id AND valid_from <= $1::date
-        ORDER BY valid_from DESC
-        LIMIT 1
-    ) AS rate ON TRUE
+    LEFT JOIN LATERAL room_rate_on(room.id, $1::date) AS rate ON TRUE
 """
+ROOM_ORDER: dict[RoomSort, str] = {
+    RoomSort.cheapest: 'total_amount, quote.room_id',
+    RoomSort.most_expensive: 'total_amount DESC, quote.room_id',
+    RoomSort.largest: 'quote.capacity DESC, total_amount, quote.room_id',
+}
 
 
 async def list_hotels(connection: asyncpg.Connection) -> list[Hotel]:
@@ -95,6 +97,14 @@ async def update_room_type(
     return room_type_mapper(row) if row is not None else None
 
 
+async def lock_rooms_of_type(*, connection: asyncpg.Connection, type_id: int) -> None:
+    await connection.execute('SELECT id FROM rooms WHERE room_type_id = $1 ORDER BY id FOR UPDATE', type_id)
+
+
+async def delete_room_type(*, connection: asyncpg.Connection, type_id: int) -> bool:
+    return await connection.fetchval('DELETE FROM room_types WHERE id = $1 RETURNING id', type_id) is not None
+
+
 async def list_rooms(*, connection: asyncpg.Connection, hotel_id: int) -> list[Room]:
     rows = await connection.fetch('SELECT * FROM rooms WHERE hotel_id = $1 ORDER BY id', hotel_id)
     return [room_mapper(row) for row in rows]
@@ -133,6 +143,11 @@ async def update_room(
     query = 'UPDATE rooms SET room_type_id = $3, number = $4 WHERE hotel_id = $1 AND id = $2 RETURNING *'
     row = await connection.fetchrow(query, hotel_id, room_id, room_type_id, number)
     return room_mapper(row) if row is not None else None
+
+
+async def delete_room(*, connection: asyncpg.Connection, hotel_id: int, room_id: int) -> bool:
+    query = 'DELETE FROM rooms WHERE hotel_id = $1 AND id = $2 RETURNING id'
+    return await connection.fetchval(query, hotel_id, room_id) is not None
 
 
 async def lock_rooms(*, connection: asyncpg.Connection, room_ids: list[int]) -> list[int]:
@@ -220,6 +235,8 @@ async def list_available_rooms(
     check_in: date,
     check_out: date,
     guest_count: int,
+    sort: RoomSort,
+    page: Page,
 ) -> list[AvailableRoom]:
     rows = await connection.fetch(
         f"""
@@ -228,18 +245,22 @@ async def list_available_rooms(
         WHERE lower(quote.city) = lower($3)
           AND quote.capacity >= $4::integer
           AND quote.nightly_rate IS NOT NULL
+          AND quote.commissioned_on <= $1::date
           AND (quote.decommissioned_on IS NULL OR $2::date <= quote.decommissioned_on)
           AND NOT EXISTS (
               SELECT 1 FROM booking_rooms AS booked
               WHERE booked.room_id = quote.room_id AND booked.cancelled_at IS NULL
                 AND booked.check_in < $2 AND booked.check_out > $1
           )
-        ORDER BY quote.nightly_rate, quote.room_id
+        ORDER BY {ROOM_ORDER[sort]}
+        LIMIT $5 OFFSET $6
         """,
         check_in,
         check_out,
         city,
         guest_count,
+        page.limit,
+        page.offset,
     )
     return [available_room_mapper(row) for row in rows]
 
@@ -247,6 +268,23 @@ async def list_available_rooms(
 async def get_guest(*, connection: asyncpg.Connection, guest_id: int) -> Guest | None:
     row = await connection.fetchrow('SELECT id, full_name, email, phone FROM guests WHERE id = $1', guest_id)
     return guest_mapper(row) if row is not None else None
+
+
+async def update_guest(
+    *, connection: asyncpg.Connection, guest_id: int, full_name: str, email: str, phone: str | None
+) -> Guest | None:
+    row = await connection.fetchrow(
+        'UPDATE guests SET full_name = $2, email = $3, phone = $4 WHERE id = $1 RETURNING *',
+        guest_id,
+        full_name,
+        email,
+        phone,
+    )
+    return guest_mapper(row) if row is not None else None
+
+
+async def delete_guest(*, connection: asyncpg.Connection, guest_id: int) -> bool:
+    return await connection.fetchval('DELETE FROM guests WHERE id = $1 RETURNING id', guest_id) is not None
 
 
 async def create_guest(

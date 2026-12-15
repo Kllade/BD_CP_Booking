@@ -1,5 +1,9 @@
+from datetime import UTC, datetime, timedelta
+
 import httpx
 import pytest
+
+from tests_functional.support import TestDatabase
 
 REPORTS_URL: str = '/api/v1/hotels/1/reports'
 PERIOD: dict[str, str] = {'date_from': '2030-07-14', 'date_to': '2030-07-18'}
@@ -25,9 +29,121 @@ def test_booking_value_clips_nights_and_uses_the_agreed_rate(api: httpx.Client) 
 
     assert response.status_code == 200
     assert response.json() == [
-        {'room_type_id': 1, 'room_type': 'Стандарт', 'booked_nights': 2, 'total_amount': '7000.00'},
-        {'room_type_id': 2, 'room_type': 'Семейный', 'booked_nights': 2, 'total_amount': '12200.00'},
+        {
+            'room_type_id': 1,
+            'room_type': 'Стандарт',
+            'booked_nights': 2,
+            'total_amount': '7000.00',
+            'revenue_rank': 2,
+            'share_percent': '36.46',
+        },
+        {
+            'room_type_id': 2,
+            'room_type': 'Семейный',
+            'booked_nights': 2,
+            'total_amount': '12200.00',
+            'revenue_rank': 1,
+            'share_percent': '63.54',
+        },
     ]
+
+
+def test_booking_value_keeps_the_room_type_that_was_sold(api: httpx.Client) -> None:
+    before = api.get(f'{REPORTS_URL}/booking-value', params=PERIOD).json()
+    assert api.put('/api/v1/hotels/1/rooms/1', json={'number': '101', 'room_type_id': 2}).status_code == 200
+
+    after = api.get(f'{REPORTS_URL}/booking-value', params=PERIOD).json()
+
+    assert after == before
+    assert [(row['room_type_id'], row['booked_nights']) for row in after] == [(1, 2), (2, 2)]
+
+
+def test_occupancy_of_past_nights_ignores_rooms_added_later(*, api: httpx.Client, database: TestDatabase) -> None:
+    database.execute(
+        "INSERT INTO rooms (hotel_id, room_type_id, number, commissioned_on) VALUES (1, 1, '301', '2030-07-15')"
+    )
+
+    response = api.get(f'{REPORTS_URL}/occupancy', params=PERIOD)
+
+    assert [(row['stay_date'], row['total_rooms']) for row in response.json()] == [
+        ('2030-07-14', 3),
+        ('2030-07-15', 4),
+        ('2030-07-16', 4),
+        ('2030-07-17', 4),
+    ]
+
+
+def test_performance_report_computes_adr_and_revpar(api: httpx.Client) -> None:
+    response = api.get(f'{REPORTS_URL}/performance', params=PERIOD)
+
+    assert response.status_code == 200
+    rows = response.json()
+    assert all(row['refreshed_at'] is not None for row in rows)
+    assert [
+        (
+            row['stay_date'],
+            row['rooms_in_service'],
+            row['rooms_sold'],
+            row['room_revenue'],
+            row['average_daily_rate'],
+            row['revenue_per_available_room'],
+            row['revenue_per_available_room_7d'],
+        )
+        for row in rows
+    ] == [
+        ('2030-07-14', 3, 1, '3500.00', '3500.00', '1166.67', '333.33'),
+        ('2030-07-15', 3, 2, '9600.00', '4800.00', '3200.00', '790.48'),
+        ('2030-07-16', 3, 1, '6100.00', '6100.00', '2033.33', '1080.95'),
+        ('2030-07-17', 3, 0, '0.00', None, '0.00', '1080.95'),
+    ]
+
+
+def test_performance_report_changes_only_after_statistics_refresh(*, api: httpx.Client, database: TestDatabase) -> None:
+    booking = {
+        'guest_id': 1,
+        'hotel_id': 1,
+        'room_ids': [2],
+        'guest_count': 1,
+        'check_in': '2030-07-15',
+        'check_out': '2030-07-16',
+    }
+    assert api.post('/api/v1/bookings', json=booking).status_code == 200
+    night = {'date_from': '2030-07-15', 'date_to': '2030-07-16'}
+
+    stale = api.get(f'{REPORTS_URL}/performance', params=night).json()
+    database.execute('SELECT refresh_hotel_daily_stats()')
+    fresh = api.get(f'{REPORTS_URL}/performance', params=night).json()
+
+    assert (stale[0]['rooms_sold'], stale[0]['room_revenue']) == (2, '9600.00')
+    assert (fresh[0]['rooms_sold'], fresh[0]['room_revenue']) == (3, '13800.00')
+    assert fresh[0]['refreshed_at'] > stale[0]['refreshed_at']
+
+
+@pytest.mark.parametrize(
+    ('min_cancellations', 'expected'),
+    [pytest.param(2, [(1, 2)], id='repeated-cancellations'), pytest.param(3, [], id='below-threshold')],
+)
+def test_cancellations_report_keeps_guests_above_threshold(
+    *, api: httpx.Client, min_cancellations: int, expected: list[tuple[int, int]]
+) -> None:
+    for room_id in (1, 2):
+        booking = {
+            'guest_id': 1,
+            'hotel_id': 1,
+            'room_ids': [room_id],
+            'guest_count': 1,
+            'check_in': '2030-07-20',
+            'check_out': '2030-07-21',
+        }
+        booking_id = api.post('/api/v1/bookings', json=booking).json()['booking_id']
+        assert api.post(f'/api/v1/bookings/{booking_id}/cancel').status_code == 200
+    today = datetime.now(UTC).date()
+    period = {'date_from': today.isoformat(), 'date_to': (today + timedelta(days=1)).isoformat()}
+
+    response = api.get(f'{REPORTS_URL}/cancellations', params={**period, 'min_cancellations': min_cancellations})
+
+    assert response.status_code == 200
+    assert [(row['guest_id'], row['cancellations']) for row in response.json()] == expected
 
 
 def test_status_report_uses_history_instead_of_current_status(api: httpx.Client) -> None:
@@ -46,11 +162,14 @@ def test_payments_report_matches_settled_flows_by_utc_day(api: httpx.Client) -> 
     response = api.get(f'{REPORTS_URL}/payments', params={'date_from': '2030-07-12', 'date_to': '2030-07-16'})
 
     assert response.status_code == 200
-    assert response.json() == [
-        {'event_date': '2030-07-12', 'paid_amount': '10500.00', 'refunded_amount': '0.00', 'net_amount': '10500.00'},
-        {'event_date': '2030-07-13', 'paid_amount': '0.00', 'refunded_amount': '0.00', 'net_amount': '0.00'},
-        {'event_date': '2030-07-14', 'paid_amount': '8500.00', 'refunded_amount': '0.00', 'net_amount': '8500.00'},
-        {'event_date': '2030-07-15', 'paid_amount': '0.00', 'refunded_amount': '3500.00', 'net_amount': '-3500.00'},
+    assert [
+        (row['event_date'], row['paid_amount'], row['refunded_amount'], row['net_amount'], row['cumulative_net_amount'])
+        for row in response.json()
+    ] == [
+        ('2030-07-12', '10500.00', '0.00', '10500.00', '10500.00'),
+        ('2030-07-13', '0.00', '0.00', '0.00', '10500.00'),
+        ('2030-07-14', '8500.00', '0.00', '8500.00', '19000.00'),
+        ('2030-07-15', '0.00', '3500.00', '-3500.00', '15500.00'),
     ]
 
 
@@ -81,10 +200,14 @@ def test_staff_report_includes_dismissed_employees_and_counts_actions(api: httpx
     ('hotel_id', 'date_to', 'status', 'code'),
     [
         pytest.param(1, '2030-07-14', 422, 'invalid_report_period', id='empty-period'),
+        pytest.param(1, '2031-07-16', 422, 'report_period_too_long', id='period-longer-than-a-year'),
         pytest.param(999, '2030-07-18', 404, 'not_found', id='unknown-hotel'),
     ],
 )
-@pytest.mark.parametrize('report', ['occupancy', 'booking-value', 'status-changes', 'payments', 'staff-activity'])
+@pytest.mark.parametrize(
+    'report',
+    ['occupancy', 'booking-value', 'status-changes', 'payments', 'staff-activity', 'performance', 'cancellations'],
+)
 def test_report_rejects_invalid_period_or_missing_hotel(
     *,
     api: httpx.Client,

@@ -11,10 +11,12 @@ from hotel_booking.domain import (
     Hotel,
     InvalidRequest,
     NotFound,
+    Page,
     Rate,
     RateHistoryEntry,
     RateVersion,
     Room,
+    RoomSort,
     RoomType,
 )
 from hotel_booking.repositories import bookings as booking_repo
@@ -28,6 +30,11 @@ async def list_hotels(connection: asyncpg.Connection) -> list[Hotel]:
 
 async def create_hotel(*, connection: asyncpg.Connection, name: str, city: str) -> Hotel:
     return await catalog_repo.create_hotel(connection=connection, name=name, city=city)
+
+
+async def get_hotel(*, connection: asyncpg.Connection, hotel_id: int) -> Hotel:
+    hotel = await catalog_repo.get_hotel(db=connection, hotel_id=hotel_id)
+    return require_found(result=hotel, message='Гостиница не найдена')
 
 
 async def update_hotel(*, connection: asyncpg.Connection, hotel_id: int, name: str, city: str) -> Hotel:
@@ -46,14 +53,34 @@ async def create_room_type(*, connection: asyncpg.Connection, name: str, capacit
         raise Conflict(code='duplicate_room_type', message='Тип номера с таким названием уже существует') from exc
 
 
-async def update_room_type(*, connection: asyncpg.Connection, type_id: int, name: str, capacity: int) -> RoomType:
-    try:
-        room_type = await catalog_repo.update_room_type(
-            connection=connection, type_id=type_id, name=name, capacity=capacity
-        )
-    except asyncpg.UniqueViolationError as exc:
-        raise Conflict(code='duplicate_room_type', message='Тип номера с таким названием уже существует') from exc
+async def get_room_type(*, connection: asyncpg.Connection, type_id: int) -> RoomType:
+    room_type = await catalog_repo.get_room_type(db=connection, type_id=type_id)
     return require_found(result=room_type, message='Тип номера не найден')
+
+
+async def update_room_type(*, connection: asyncpg.Connection, type_id: int, name: str, capacity: int) -> RoomType:
+    async with connection.transaction():
+        await catalog_repo.lock_rooms_of_type(connection=connection, type_id=type_id)
+        if await booking_repo.has_bookings_over_capacity(
+            connection=connection, room_type_id=type_id, capacity=capacity
+        ):
+            raise Conflict(code='capacity_below_bookings', message='В действующих бронях больше гостей, чем мест')
+        try:
+            room_type = await catalog_repo.update_room_type(
+                connection=connection, type_id=type_id, name=name, capacity=capacity
+            )
+        except asyncpg.UniqueViolationError as exc:
+            raise Conflict(code='duplicate_room_type', message='Тип номера с таким названием уже существует') from exc
+        return require_found(result=room_type, message='Тип номера не найден')
+
+
+async def delete_room_type(*, connection: asyncpg.Connection, type_id: int) -> None:
+    try:
+        deleted = await catalog_repo.delete_room_type(connection=connection, type_id=type_id)
+    except asyncpg.ForeignKeyViolationError as exc:
+        raise Conflict(code='room_type_in_use', message='Этот тип есть у номеров или в бронях') from exc
+    if not deleted:
+        raise NotFound(code='not_found', message='Тип номера не найден')
 
 
 async def list_rooms(*, connection: asyncpg.Connection, hotel_id: int) -> list[Room]:
@@ -86,6 +113,13 @@ async def create_room(
             raise Conflict(code='duplicate_room_number', message='Такой номер уже есть в гостинице') from exc
 
 
+async def get_room(*, connection: asyncpg.Connection, hotel_id: int, room_id: int) -> Room:
+    room = await catalog_repo.get_room(connection=connection, room_id=room_id)
+    if room is None or room.hotel_id != hotel_id:
+        raise NotFound(code='not_found', message='Номер гостиницы не найден')
+    return room
+
+
 async def update_room(
     *,
     connection: asyncpg.Connection,
@@ -106,6 +140,15 @@ async def update_room(
     except asyncpg.UniqueViolationError as exc:
         raise Conflict(code='duplicate_room_number', message='Такой номер уже есть в гостинице') from exc
     return require_found(result=room, message='Номер гостиницы не найден')
+
+
+async def delete_room(*, connection: asyncpg.Connection, hotel_id: int, room_id: int) -> None:
+    try:
+        deleted = await catalog_repo.delete_room(connection=connection, hotel_id=hotel_id, room_id=room_id)
+    except asyncpg.ForeignKeyViolationError as exc:
+        raise Conflict(code='room_in_use', message='Номер уже бронировали, выведите его из фонда') from exc
+    if not deleted:
+        raise NotFound(code='not_found', message='Номер гостиницы не найден')
 
 
 async def decommission_room(
@@ -144,12 +187,17 @@ async def add_rate(
     async with connection.transaction():
         if not await catalog_repo.lock_rooms(connection=connection, room_ids=[room_id]):
             raise NotFound(code='not_found', message='Номер не найден')
-        rate = await catalog_repo.add_rate(
-            connection=connection,
-            room_id=room_id,
-            valid_from=valid_from,
-            nightly_rate=nightly_rate,
-        )
+        try:
+            rate = await catalog_repo.add_rate(
+                connection=connection,
+                room_id=room_id,
+                valid_from=valid_from,
+                nightly_rate=nightly_rate,
+            )
+        except asyncpg.CheckViolationError as exc:
+            if exc.constraint_name != 'room_rates_not_backdated':
+                raise
+            raise InvalidRequest(code='rate_in_past', message='Тариф нельзя ввести задним числом') from exc
         if rate is None:
             raise Conflict(code='duplicate_rate', message='Тариф с такой датой начала уже существует')
         return rate
@@ -162,6 +210,8 @@ async def list_available_rooms(
     check_in: date,
     check_out: date,
     guest_count: int,
+    sort: RoomSort,
+    page: Page,
 ) -> list[AvailableRoom]:
     validate_dates(check_in=check_in, check_out=check_out)
     if guest_count < 1:
@@ -172,6 +222,8 @@ async def list_available_rooms(
         check_in=check_in,
         check_out=check_out,
         guest_count=guest_count,
+        sort=sort,
+        page=page,
     )
 
 
@@ -182,6 +234,32 @@ async def create_guest(*, connection: asyncpg.Connection, full_name: str, email:
     if guest is None:
         raise Conflict(code='duplicate_guest', message='Гость с такой электронной почтой уже зарегистрирован')
     return guest
+
+
+async def get_guest(*, connection: asyncpg.Connection, guest_id: int) -> Guest:
+    guest = await catalog_repo.get_guest(connection=connection, guest_id=guest_id)
+    return require_found(result=guest, message='Гость не найден')
+
+
+async def update_guest(
+    *, connection: asyncpg.Connection, guest_id: int, full_name: str, email: str, phone: str | None
+) -> Guest:
+    try:
+        guest = await catalog_repo.update_guest(
+            connection=connection, guest_id=guest_id, full_name=full_name, email=email.lower(), phone=phone
+        )
+    except asyncpg.UniqueViolationError as exc:
+        raise Conflict(code='duplicate_guest', message='Гость с такой электронной почтой уже зарегистрирован') from exc
+    return require_found(result=guest, message='Гость не найден')
+
+
+async def delete_guest(*, connection: asyncpg.Connection, guest_id: int) -> None:
+    try:
+        deleted = await catalog_repo.delete_guest(connection=connection, guest_id=guest_id)
+    except asyncpg.ForeignKeyViolationError as exc:
+        raise Conflict(code='guest_in_use', message='У гостя есть брони, удалить его нельзя') from exc
+    if not deleted:
+        raise NotFound(code='not_found', message='Гость не найден')
 
 
 async def require_guest(*, connection: asyncpg.Connection, guest_id: int) -> None:

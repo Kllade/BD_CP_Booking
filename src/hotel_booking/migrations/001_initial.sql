@@ -1,5 +1,3 @@
-BEGIN;
-
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 
 CREATE TYPE booking_status AS ENUM ('pending', 'confirmed', 'checked_in', 'checked_out', 'cancelled');
@@ -173,5 +171,3 @@ CREATE INDEX payments_succeeded_idx ON payments (completed_at) WHERE status = 's
 CREATE INDEX refunds_booking_idx ON refunds (booking_id, id);
 CREATE INDEX refunds_payment_idx ON refunds (payment_id);
 CREATE INDEX refunds_pending_idx ON refunds (created_at, id) WHERE status = 'pending';
-
-COMMIT;

@@ -24,12 +24,14 @@ dev = [
 
 [project.scripts]
 hotel-booking-init-queue = "hotel_booking.queue:initialize"
+hotel-booking-migrate = "hotel_booking.migrate:main"
 hotel-booking-worker = "hotel_booking.worker:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
+"hotel_booking" = ["migrations/*.sql"]
 "hotel_booking.repositories" = ["queries/*.sql"]
 
 [tool.ruff]

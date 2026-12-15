@@ -11,7 +11,9 @@ from hotel_booking.domain import (
     BookingValueByRoomType,
     DailyBookingStatusChanges,
     DailyOccupancy,
+    DailyPerformance,
     Guest,
+    GuestCancellations,
     Hotel,
     HousekeepingStatus,
     HousekeepingTask,
@@ -52,6 +54,7 @@ def room_mapper(row: asyncpg.Record) -> Room:
         hotel_id=row['hotel_id'],
         room_type_id=row['room_type_id'],
         number=row['number'],
+        commissioned_on=row['commissioned_on'],
         decommissioned_on=row['decommissioned_on'],
     )
 
@@ -82,6 +85,7 @@ def room_quote_mapper(row: asyncpg.Record) -> RoomQuote:
         room_id=row['room_id'],
         capacity=row['capacity'],
         nightly_rate=row['nightly_rate'],
+        commissioned_on=row['commissioned_on'],
         decommissioned_on=row['decommissioned_on'],
         has_conflict=row['has_conflict'],
     )
@@ -192,6 +196,31 @@ def booking_value_mapper(row: asyncpg.Record) -> BookingValueByRoomType:
         room_type=row['room_type'],
         booked_nights=row['booked_nights'],
         total_amount=row['total_amount'],
+        revenue_rank=row['revenue_rank'],
+        share_percent=row['share_percent'],
+    )
+
+
+def performance_mapper(row: asyncpg.Record) -> DailyPerformance:
+    return DailyPerformance(
+        stay_date=row['stay_date'],
+        rooms_in_service=row['rooms_in_service'],
+        rooms_sold=row['rooms_sold'],
+        room_revenue=row['room_revenue'],
+        occupancy_percent=row['occupancy_percent'],
+        average_daily_rate=row['average_daily_rate'],
+        revenue_per_available_room=row['revenue_per_available_room'],
+        revenue_per_available_room_7d=row['revenue_per_available_room_7d'],
+        refreshed_at=row['refreshed_at'],
+    )
+
+
+def guest_cancellations_mapper(row: asyncpg.Record) -> GuestCancellations:
+    return GuestCancellations(
+        guest_id=row['guest_id'],
+        full_name=row['full_name'],
+        cancellations=row['cancellations'],
+        last_cancelled_at=row['last_cancelled_at'],
     )
 
 
@@ -249,6 +278,7 @@ def daily_payments_mapper(row: asyncpg.Record) -> DailyPayments:
         paid_amount=row['paid_amount'],
         refunded_amount=row['refunded_amount'],
         net_amount=row['net_amount'],
+        cumulative_net_amount=row['cumulative_net_amount'],
     )
 
 

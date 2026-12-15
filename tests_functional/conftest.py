@@ -1,7 +1,6 @@
 import os
 import socket
 import subprocess
-import sys
 from collections.abc import Iterator
 from contextlib import AbstractContextManager
 from pathlib import Path
@@ -11,36 +10,31 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from tests_functional.support import TestDatabase, application_process, wait_until
+from tests_functional.support import TestDatabase, application_process, run_command, wait_until
 
 SQL_DIR: Path = Path(__file__).resolve().parents[1] / 'sql'
 
 
 @pytest.fixture
-def database() -> Iterator[TestDatabase]:
+def empty_database() -> Iterator[TestDatabase]:
     admin_url = os.environ.get('TEST_DATABASE_URL')
     if not admin_url:
-        raise pytest.UsageError('Set TEST_DATABASE_URL to a PostgreSQL URI for a role with CREATEDB')
+        raise pytest.UsageError('Set TEST_DATABASE_URL to a PostgreSQL URI for a role with CREATEDB and CREATEROLE')
     database_name = f'hotel_booking_test_{uuid4().hex}'
     admin = TestDatabase(dsn=admin_url)
     admin.execute(f'CREATE DATABASE {database_name}')
-    test_db = TestDatabase(dsn=urlsplit(admin_url)._replace(path=f'/{database_name}').geturl())
     try:
-        _prepare_database(test_db)
-        yield test_db
+        yield TestDatabase(dsn=urlsplit(admin_url)._replace(path=f'/{database_name}').geturl())
     finally:
         admin.execute(f'DROP DATABASE {database_name} WITH (FORCE)')
 
 
-def _prepare_database(database: TestDatabase) -> None:
-    database.execute((SQL_DIR / 'schema.sql').read_text(encoding='utf-8'))
-    database.execute((SQL_DIR / 'demo_data.sql').read_text(encoding='utf-8'))
-    subprocess.run(
-        [str(Path(sys.executable).with_name('hotel-booking-init-queue'))],
-        env={**os.environ, 'DATABASE_URL': database.dsn},
-        check=True,
-        timeout=15,
-    )
+@pytest.fixture
+def database(empty_database: TestDatabase) -> TestDatabase:
+    run_command(database=empty_database, command='hotel-booking-migrate')
+    empty_database.execute((SQL_DIR / 'demo_data.sql').read_text(encoding='utf-8'))
+    run_command(database=empty_database, command='hotel-booking-init-queue')
+    return empty_database
 
 
 @pytest.fixture

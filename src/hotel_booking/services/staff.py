@@ -41,3 +41,4 @@ async def require_staff(
         raise Conflict(code='staff_wrong_hotel', message='Сотрудник работает в другой гостинице')
     if employee.role not in roles:
         raise Conflict(code='staff_role_forbidden', message='Роль сотрудника не позволяет выполнить операцию')
+    await staff_repo.set_actor(connection=connection, staff_id=staff_id)

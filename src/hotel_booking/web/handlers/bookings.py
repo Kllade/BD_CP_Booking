@@ -2,9 +2,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Body
 
-from hotel_booking.domain import BookingStatus
+from hotel_booking.domain import BookingSort, BookingStatus
 from hotel_booking.services import bookings, jobs
-from hotel_booking.web.dependencies import Connection, PathId
+from hotel_booking.web.dependencies import Connection, Pagination, PathId
 from hotel_booking.web.mappers import booking_details_mapper, booking_request_mapper, response_list_mapper
 from hotel_booking.web.schemas import (
     BookingAcceptedResponse,
@@ -41,13 +41,17 @@ DemoBookingRequest = Annotated[
 @router.post('/bookings', summary='Зарезервировать номера')
 async def submit_booking(*, connection: Connection, request: DemoBookingRequest) -> BookingAcceptedResponse:
     """Удержать номера на выбранные даты и поставить уведомление в очередь."""
-    await jobs.submit_booking(connection=connection, request=booking_request_mapper(request))
-    return BookingAcceptedResponse(status='ok')
+    reservation = await jobs.submit_booking(connection=connection, request=booking_request_mapper(request))
+    return BookingAcceptedResponse(
+        status='ok', booking_id=reservation.booking_id, total_amount=reservation.total_amount
+    )
 
 
 @router.get('/guests/{guest_id}/bookings')
-async def guest_bookings(*, connection: Connection, guest_id: PathId) -> list[BookingSummaryResponse]:
-    summaries = await bookings.guest_bookings(connection=connection, guest_id=guest_id)
+async def guest_bookings(
+    *, connection: Connection, guest_id: PathId, page: Pagination, sort: BookingSort = BookingSort.newest
+) -> list[BookingSummaryResponse]:
+    summaries = await bookings.guest_bookings(connection=connection, guest_id=guest_id, sort=sort, page=page)
     return response_list_mapper(model=BookingSummaryResponse, entities=summaries)
 
 
@@ -56,9 +60,13 @@ async def hotel_bookings(
     *,
     connection: Connection,
     hotel_id: PathId,
+    page: Pagination,
     status: BookingStatus | None = None,
+    sort: BookingSort = BookingSort.newest,
 ) -> list[BookingSummaryResponse]:
-    summaries = await bookings.hotel_bookings(connection=connection, hotel_id=hotel_id, status=status)
+    summaries = await bookings.hotel_bookings(
+        connection=connection, hotel_id=hotel_id, status=status, sort=sort, page=page
+    )
     return response_list_mapper(model=BookingSummaryResponse, entities=summaries)
 
 

@@ -42,6 +42,11 @@ async def lock_staff(*, connection: asyncpg.Connection, staff_id: int) -> StaffM
     return _staff_mapper(row) if row is not None else None
 
 
+async def set_actor(*, connection: asyncpg.Connection, staff_id: int) -> None:
+    """Attribute the status journal and audit entries of the current transaction to the employee."""
+    await connection.execute("SELECT set_config('app.staff_id', $1::bigint::text, true)", staff_id)
+
+
 def _staff_mapper(row: asyncpg.Record) -> StaffMember:
     return StaffMember(
         id=row['id'],

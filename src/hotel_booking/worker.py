@@ -4,10 +4,16 @@ from datetime import timedelta
 from functools import partial
 
 import asyncpg
-from pgqueuer import AsyncpgDriver, DatabaseRetryEntrypointExecutor, Job, PgQueuer
+from pgqueuer import AsyncpgDriver, DatabaseRetryEntrypointExecutor, Job, PgQueuer, Schedule
 
 from hotel_booking.db import get_database_url, open_pool
-from hotel_booking.services.jobs import NOTIFY_BOOKING_RESERVED_ENTRYPOINT, process_booking_reserved
+from hotel_booking.services.jobs import (
+    NOTIFY_BOOKING_RESERVED_ENTRYPOINT,
+    REFRESH_STATISTICS_ENTRYPOINT,
+    REFRESH_STATISTICS_SCHEDULE,
+    process_booking_reserved,
+    refresh_statistics,
+)
 
 LOGGER: logging.Logger = logging.getLogger(__name__)
 DEQUEUE_TIMEOUT: timedelta = timedelta(seconds=2)
@@ -32,6 +38,11 @@ async def _run_queue(pool: asyncpg.Pool) -> None:
             raise ValueError('Booking notification payload is missing')
         async with pool.acquire() as booking_connection:
             await process_booking_reserved(connection=booking_connection, payload=job.payload)
+
+    @queue.schedule(REFRESH_STATISTICS_ENTRYPOINT, REFRESH_STATISTICS_SCHEDULE)
+    async def refresh_hotel_statistics(schedule: Schedule) -> None:
+        async with pool.acquire() as statistics_connection:
+            await refresh_statistics(statistics_connection)
 
     try:
         await queue.run(dequeue_timeout=DEQUEUE_TIMEOUT, shutdown_on_listener_failure=True)

@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 
 import asyncpg
 
@@ -6,11 +7,13 @@ from hotel_booking.domain import (
     BookingDetails,
     BookingPosition,
     BookingPositionCounts,
+    BookingSort,
     BookingStatus,
     BookingStatusChange,
     BookingSummary,
     Conflict,
     LockedBooking,
+    Page,
     RoomPrice,
 )
 from hotel_booking.repositories.mappers import (
@@ -24,13 +27,15 @@ from hotel_booking.repositories.mappers import (
 
 BOOKING_SUMMARY_SQL: str = """
     SELECT booking.id, booking.guest_id, booking.hotel_id, booking.guest_count, booking.status, booking.created_at,
-           COALESCE((
-               SELECT sum(agreed_nightly_rate * (check_out - check_in))
-               FROM booking_rooms
-               WHERE booking_id = booking.id AND cancelled_at IS NULL
-           ), 0.00) AS total_amount
-    FROM bookings AS booking
+           booking.total_amount
+    FROM booking_summary AS booking
 """
+BOOKING_ORDER: dict[BookingSort, str] = {
+    BookingSort.newest: 'booking.id DESC',
+    BookingSort.oldest: 'booking.id',
+    BookingSort.highest_total: 'booking.total_amount DESC, booking.id DESC',
+    BookingSort.lowest_total: 'booking.total_amount, booking.id',
+}
 
 
 async def has_bookings_from(*, connection: asyncpg.Connection, room_id: int, from_date: date) -> bool:
@@ -38,6 +43,28 @@ async def has_bookings_from(*, connection: asyncpg.Connection, room_id: int, fro
         'SELECT EXISTS (SELECT 1 FROM booking_rooms WHERE room_id = $1 AND cancelled_at IS NULL AND check_out > $2)',
         room_id,
         from_date,
+    )
+
+
+async def has_bookings_over_capacity(*, connection: asyncpg.Connection, room_type_id: int, capacity: int) -> bool:
+    """Check whether active bookings of the room type would exceed the rooms' capacity."""
+    return await connection.fetchval(
+        """
+        SELECT EXISTS (
+            SELECT 1
+            FROM bookings AS booking
+            JOIN booking_rooms AS position ON position.booking_id = booking.id AND position.cancelled_at IS NULL
+            JOIN room_types AS room_type ON room_type.id = position.room_type_id
+            WHERE booking.status IN ('pending', 'confirmed', 'checked_in')
+            GROUP BY booking.id
+            HAVING bool_or(position.room_type_id = $1)
+               AND booking.guest_count > sum(
+                   CASE WHEN position.room_type_id = $1 THEN $2::integer ELSE room_type.capacity END
+               )
+        )
+        """,
+        room_type_id,
+        capacity,
     )
 
 
@@ -49,20 +76,15 @@ async def create_booking(
     guest_count: int,
 ) -> int:
     return await connection.fetchval(
-        """
-        WITH inserted AS (
-            INSERT INTO bookings (hotel_id, guest_id, guest_count)
-            VALUES ($1, $2, $3)
-            RETURNING id
-        )
-        INSERT INTO booking_status_history (booking_id, previous_status, new_status, changed_by)
-        SELECT id, NULL, 'pending', NULL FROM inserted
-        RETURNING booking_id
-        """,
+        'INSERT INTO bookings (hotel_id, guest_id, guest_count) VALUES ($1, $2, $3) RETURNING id',
         hotel_id,
         guest_id,
         guest_count,
     )
+
+
+async def get_total(*, connection: asyncpg.Connection, booking_id: int) -> Decimal:
+    return await connection.fetchval('SELECT booking_total($1)', booking_id)
 
 
 async def notify_booking_reserved(*, connection: asyncpg.Connection, booking_id: int) -> None:
@@ -98,24 +120,6 @@ async def create_positions(
         raise Conflict(code='rooms_unavailable', message='Один из номеров уже занят на выбранные даты') from exc
 
 
-async def append_history(
-    *,
-    connection: asyncpg.Connection,
-    booking_id: int,
-    previous_status: BookingStatus | None,
-    new_status: BookingStatus,
-    changed_by: int | None,
-) -> None:
-    await connection.execute(
-        'INSERT INTO booking_status_history (booking_id, previous_status, new_status, changed_by) '
-        'VALUES ($1, $2, $3, $4)',
-        booking_id,
-        previous_status,
-        new_status,
-        changed_by,
-    )
-
-
 async def lock_booking(*, connection: asyncpg.Connection, booking_id: int) -> LockedBooking | None:
     row = await connection.fetchrow('SELECT hotel_id, status FROM bookings WHERE id = $1 FOR UPDATE', booking_id)
     return locked_booking_mapper(row) if row is not None else None
@@ -149,6 +153,8 @@ async def list_bookings(
     guest_id: int | None = None,
     hotel_id: int | None = None,
     status: BookingStatus | None = None,
+    sort: BookingSort,
+    page: Page,
 ) -> list[BookingSummary]:
     rows = await connection.fetch(
         f"""
@@ -156,11 +162,14 @@ async def list_bookings(
         WHERE ($1::bigint IS NULL OR booking.guest_id = $1)
           AND ($2::bigint IS NULL OR booking.hotel_id = $2)
           AND ($3::booking_status IS NULL OR booking.status = $3)
-        ORDER BY booking.id DESC
+        ORDER BY {BOOKING_ORDER[sort]}
+        LIMIT $4 OFFSET $5
         """,
         guest_id,
         hotel_id,
         status,
+        page.limit,
+        page.offset,
     )
     return [booking_summary_mapper(row) for row in rows]
 
