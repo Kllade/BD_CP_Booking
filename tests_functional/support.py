@@ -1,5 +1,6 @@
 import asyncio
 import os
+import secrets
 import subprocess
 import sys
 import time
@@ -13,7 +14,7 @@ from urllib.parse import urlsplit
 import asyncpg
 from pgqueuer import AsyncpgDriver, Queries
 
-APP_DB_PASSWORD: str = 'hotel-app-test-password'
+APP_DB_PASSWORD: str = secrets.token_hex(24)
 
 
 @dataclass(frozen=True, slots=True)

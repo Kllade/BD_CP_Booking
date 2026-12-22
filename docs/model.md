@@ -2,7 +2,20 @@
 
 Предметная область — сеть гостиниц. Гость бронирует один или несколько номеров на даты. Администратор подтверждает бронь, заселяет и выселяет гостей, после выезда номер попадает в уборку. Бронь оплачивают картой или наличными; при отмене излишек возвращается.
 
-Схема задаётся миграциями в [`src/hotel_booking/migrations`](../src/hotel_booking/migrations). Таблица в [ERD Editor](../sql/schema.erd.json) показывает исходную схему `001_initial`.
+## Архитектура
+
+```mermaid
+flowchart LR
+    Client["Клиент / Swagger"] --> Web["FastAPI · проверка параметров"]
+    Web --> Service["Сервисы · бизнес-операции и транзакции"]
+    Service --> Repo["Репозитории · SQL через asyncpg"]
+    Repo --> DB[("PostgreSQL 16")]
+    Service -->|"Постановка задачи на том же соединении"| DB
+    DB -->|"PgQueuer"| Worker["Воркер"]
+    Worker -->|"Уведомления и обновление статистики"| DB
+```
+
+[Первая миграция](../src/hotel_booking/migrations/001_schema.sql) создаёт таблицы, ограничения и серверную логику. [Вторая](../src/hotel_booking/migrations/002_room_history.sql) добавляет дату ввода номера и тип, зафиксированный при продаже. Диаграмма показывает итоговую модель.
 
 ## ER-диаграмма
 
@@ -109,6 +122,7 @@ erDiagram
         bigint id PK
         bigint room_stay_id FK
         housekeeping_status status
+        timestamptz created_at
         timestamptz started_at
         timestamptz completed_at
         bigint assigned_to FK
@@ -121,6 +135,8 @@ erDiagram
         payment_status status
         text provider_ref UK
         bigint accepted_by FK
+        timestamptz created_at
+        timestamptz completed_at
     }
     REFUNDS {
         bigint id PK
@@ -130,12 +146,16 @@ erDiagram
         numeric amount
         refund_reason reason
         refund_status status
+        text provider_ref UK
         bigint processed_by FK
+        timestamptz created_at
+        timestamptz completed_at
     }
 ```
 
-**Типы связей:**
-- **1:1** — проживание и уборка: `housekeeping_tasks.room_stay_id UNIQUE`. Позиция брони и проживание — 1:0..1: `room_stays (booking_id, room_id) UNIQUE`.
+### Типы связей
+
+- **1:0..1** — до выезда у проживания может не быть уборки, а после выезда сервис создаёт одну задачу. Внешний ключ уникален: `housekeeping_tasks.room_stay_id UNIQUE`. Позиция брони и проживание — 1:0..1: `room_stays (booking_id, room_id) UNIQUE`.
 - **1:M** — гостиница → номера, сотрудники, брони; номер → версии тарифа; бронь → платежи, история; платёж → возвраты.
 - **M:N** — брони и номера через `booking_rooms`. У позиции свои атрибуты: даты, согласованная цена, отмена.
 
@@ -154,19 +174,20 @@ erDiagram
 | `booking_status_history` | `id → booking_id, previous_status, new_status, changed_by, changed_at`; `(booking_id, new_status) → id` |
 | `room_stays` | `id → booking_id, room_id, checked_in_at, checked_out_at, checked_in_by, checked_out_by`; `(booking_id, room_id) → id` |
 | `housekeeping_tasks` | `id → room_stay_id, status, created_at, started_at, completed_at, assigned_to`; `room_stay_id → id` |
-| `payments` | `id → booking_id, amount, method, status, provider_ref, accepted_by, created_at, completed_at`; `provider_ref → id` |
+| `payments` | `id → booking_id, amount, method, status, provider_ref, accepted_by, created_at, completed_at`; `provider_ref → id` при заполненном значении |
 | `refunds` | `id → booking_id, payment_id, room_id, amount, reason, status, provider_ref, processed_by, created_at, completed_at`; `payment_id → booking_id` |
 
-Все таблицы, кроме двух, в 3НФ: каждый неключевой атрибут зависит только от ключа. Исключения — осознанная денормализация:
+Основные отношения приведены к 3НФ. В двух случаях для контроля межтабличных связей сохранена избыточность.
 
-- **`booking_rooms.hotel_id`** зависит от части ключа (`booking_id → hotel_id`). Столбец нужен для двух составных внешних ключей: `(hotel_id, booking_id) → bookings (hotel_id, id)` и `(hotel_id, room_id) → rooms (hotel_id, id)`. Так база сама гарантирует, что номер и бронь из одной гостиницы. Разойтись копия не может: оба внешних ключа требуют одного и того же значения.
-- **`refunds.booking_id`** транзитивно зависит от `payment_id`. Составные ключи `(booking_id, payment_id) → payments` и `(booking_id, room_id) → booking_rooms` закрепляют возврат за платежом и номером одной и той же брони.
+- **`booking_rooms.hotel_id`** зависит от части ключа (`booking_id → hotel_id`). Это отступление от 2НФ и, следовательно, от 3НФ. Столбец нужен для двух составных внешних ключей: `(hotel_id, booking_id) → bookings (hotel_id, id)` и `(hotel_id, room_id) → rooms (hotel_id, id)`. Так база сама гарантирует, что номер и бронь из одной гостиницы. Разойтись копия не может: оба внешних ключа требуют одного и того же значения.
+- **`refunds.booking_id`** зависит от ключа транзитивно по цепочке `id → payment_id → booking_id`. Это отступление от 3НФ. Составные ключи `(booking_id, payment_id) → payments` и `(booking_id, room_id) → booking_rooms` закрепляют возврат за платежом и номером одной и той же брони.
 
-Не денормализация, а факты сделки:
+### Факты сделки
+
 - **`booking_rooms.agreed_nightly_rate`** — цена на момент брони. Новые версии тарифа её не меняют.
 - **`booking_rooms.room_type_id`** — тип, которым номер был продан. Тип номера в каталоге может смениться позже, поэтому зависимости `room_id → room_type_id` внутри позиции нет.
 
-**`bookings.status`** — текущее состояние, журнал — `booking_status_history`. Журнал пишет триггер в той же транзакции, что и смену статуса, поэтому они не расходятся (методичка, гл. 1).
+**`bookings.status`** — текущее состояние, журнал — `booking_status_history`. Журнал пишет триггер в той же транзакции, что и смену статуса, поэтому они не расходятся.
 
 ## Удаление и изменение ключей
 
@@ -177,7 +198,7 @@ erDiagram
 
 `DELETE` в API есть только для справочников: типа номера, номера и гостя. Если на запись ссылаются, ограничение `RESTRICT` отклоняет удаление, а API отвечает `409`.
 
-`ON UPDATE` не задан: все ключи — `GENERATED ALWAYS AS IDENTITY` и не меняются.
+Для всех внешних ключей оставлен стандартный `ON UPDATE NO ACTION`. Приложение не меняет идентификаторы объектов. Менять номер комнаты или email можно без каскада, поскольку ссылки используют ID. Несогласованное изменение ключа при наличии ссылок PostgreSQL отклонит.
 
 ## Бизнес-ограничения в базе
 
@@ -217,7 +238,7 @@ erDiagram
 
 ## Производные данные
 
-Методичка, п. 3.6: для каждого производного показателя — источник истины, способ обновления и допустимая задержка.
+Для каждого производного показателя указаны исходные таблицы, способ обновления и допустимая задержка.
 
 | Показатель | Источник истины | Как обновляется | Задержка |
 |---|---|---|---|
@@ -228,15 +249,15 @@ erDiagram
 | Журнал статусов | `bookings.status` | Триггер в той же транзакции | Нет |
 | Аудит, `audit_log` | `payments`, `refunds`, `rooms`, `room_rates` | Триггеры в той же транзакции | Нет |
 | Загрузка, выручка по типам, платежи, активность, отмены | Первичные таблицы | Запрос при чтении отчёта | Нет |
-| Проданные ночи и выручка по дням, `hotel_daily_stats` | `booking_rooms` | `REFRESH MATERIALIZED VIEW CONCURRENTLY` по расписанию воркера каждые 5 минут | До 5 минут; отчёт `performance` возвращает `refreshed_at` |
+| Проданные ночи и выручка по дням, `hotel_daily_stats` | `booking_rooms` | `REFRESH MATERIALIZED VIEW CONCURRENTLY` по расписанию воркера каждые 5 минут | Обычно около пяти минут или меньше. При сбое дольше. Отчёт `performance` возвращает `refreshed_at` |
 
-`hotel_daily_stats` — единственная копия, которая может отставать. Она нужна отчёту ADR/RevPAR: тот суммирует все ночи гостиницы и сравнивает дни между собой. Расписание хранится в `pgqueuer_schedules`. Обновление на 120 тысячах броней занимает около 0,2 с (см. [производительность](performance.md)).
+`hotel_daily_stats` — единственная копия, которая может отставать. Она нужна отчёту ADR/RevPAR: тот суммирует все ночи гостиницы и сравнивает дни между собой. Расписание хранится в `pgqueuer_schedules`. Задержку проверяют по отметке `refreshed_at` в отчёте.
 
 ## История и время
 
 **Тарифы.** Версии `room_rates` с датой начала `valid_from`; конец версии вычисляет `LEAD` в `room_rate_periods`. Цена брони — тариф на дату заезда для всех ночей позиции. Это упрощение: цена фиксируется при бронировании в `agreed_nightly_rate`.
 
-**Без записи задним числом.** Версию тарифа нельзя начать в прошлом: прошлые цены уже названы гостям и записаны в брони. Поэтому история тарифов только дополняется, и время действия совпадает со временем записи. Бивременная модель с `recorded_to` и запросами «по состоянию на» не нужна. Кто и когда менял тарифы и номера, видно в `audit_log`.
+**Без записи задним числом.** Версию тарифа нельзя начать в прошлом: прошлые цены уже названы гостям и записаны в брони. Дата начала действия `valid_from` может быть позже момента внесения `recorded_at`. Приложение добавляет новые версии, не исправляя старые. Бивременная модель с `recorded_to` и запросами «по состоянию на» не нужна. Кто и когда менял тарифы и номера, видно в `audit_log`.
 
 **Каталог номеров.** Отчёты не должны меняться задним числом:
 - позиция хранит проданный тип номера `booking_rooms.room_type_id`;

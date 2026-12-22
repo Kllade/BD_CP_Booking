@@ -35,7 +35,13 @@ async def apply_migrations(*, connection: asyncpg.Connection, target: str | None
             break
         async with connection.transaction():
             await connection.execute('LOCK TABLE schema_migrations IN SHARE ROW EXCLUSIVE MODE')
-            if await connection.fetchval('SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)', version):
+            versions = {row['version'] for row in await connection.fetch('SELECT version FROM schema_migrations')}
+            # Existing installations already have the objects of the consolidated schema.
+            if version == '001_schema' and '001_initial' in versions:
+                if '006_query_indexes' not in versions:
+                    raise RuntimeError('Сначала завершите старые миграции до 006_query_indexes включительно')
+                continue
+            if version in versions:
                 continue
             await connection.execute(migration.read_text('utf-8'))
             await connection.execute('INSERT INTO schema_migrations (version) VALUES ($1)', version)

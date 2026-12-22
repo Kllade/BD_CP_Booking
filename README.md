@@ -1,12 +1,14 @@
 # Бронирование гостиниц
 
-Курсовой проект по базам данных. Приложение позволяет искать и бронировать номера, оформлять заезд и выезд, вести уборку, платежи и возвраты. PostgreSQL хранит 13 связанных предметных таблиц и рассчитывает отчёты по загрузке, бронированиям и оплате.
+Курсовая работа по базам данных. Гость выбирает номера на заданные даты. Администратор подтверждает бронь, принимает оплату, оформляет заезд и выезд. После выезда сотрудник получает задачу на уборку. Менеджер проверяет загрузку, продажи и движение денег.
 
-Стек проекта — Python, FastAPI, asyncpg, PostgreSQL 16 и PgQueuer. Интерфейс для проверки API — Swagger UI.
+**PostgreSQL 16 · Python 3.13 · FastAPI · asyncpg · PgQueuer**
 
-## Запуск
+[Модель и ER-диаграмма](docs/model.md) · [Проверка по ТЗ](docs/requirements.md) · [Конкурентный доступ](docs/concurrency.md) · [Измерения](docs/performance.md)
 
-Понадобится Docker с Compose. Команды для Bash или Zsh выполняются из корня проекта.
+## 1. Запуск
+
+В корне проекта выполните команды в Bash или Zsh. Нужен Docker с Compose. Пароли формируются один раз и хранятся локально в `.env`.
 
 ```bash
 if [ ! -e .env ]; then
@@ -15,67 +17,90 @@ fi
 docker compose up -d --build --wait
 ```
 
-Сервис `migrate` применяет миграции от имени владельца БД и задаёт пароль роли `hotel_app`. API и воркер подключаются как `hotel_app`: у этой роли нет прав на DDL, журнал аудита и удаление финансовых записей. Если раньше вы запускали проект со старой схемой, удалите том командой `docker compose down -v`.
+Сервис `db` запускает PostgreSQL. От имени владельца `migrate` выполняет две миграции, затем `queue-init` устанавливает очередь. API и воркер подключаются под отдельной ролью `hotel_app`. [Проверка подключения](http://127.0.0.1:8000/health) · [Swagger UI](http://127.0.0.1:8000/docs).
 
-Для первого запуска загрузите примеры в пустую БД.
+## 2. Наполнение
+
+Выберите **один** вариант для пустой базы. При повторном запуске уже заполненной базы этот шаг пропустите. Для обычной работы по ТЗ используйте первый вариант. Для показа с известными ценами и ID удобнее второй.
+
+| Назначение | Файл | Объём |
+|---|---|---|
+| Основной учебный набор | [generate_data.sql](sql/generate_data.sql) | 1 гостиница, 25 номеров, 3 125 броней |
+| Контрольный пример для Swagger и тестов | [demo_data.sql](sql/demo_data.sql) | 2 гостиницы, 4 номера, 4 брони в июле 2030 года |
+| Исследование индексов в отдельной базе | [generate_data.sql](sql/generate_data.sql) с `data.hotels=40`, затем [bench/indexes.sql](sql/bench/indexes.sql) | 40 гостиниц, 125 000 броней. [Инструкция](docs/performance.md) |
+
+**Основной набор.** Генератор создаёт по 125 броней на каждый номер. Начало каждого следующего пребывания сдвигается на шесть дней, продолжительность составляет от одной до трёх ночей. Даты привязаны к текущему дню. Для каждой заявки создаются соответствующие её статусу события, проживание, уборка, платежи и возврат. В конце скрипт выводит распределение броней по статусам.
 
 ```bash
-docker compose exec -T db psql -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 < sql/demo_data.sql
+docker compose exec -T db psql -X -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 < sql/generate_data.sql
 ```
 
-Откройте [Swagger UI](http://127.0.0.1:8000/docs). Для быстрого знакомства выполните `GET /api/v1/hotels`, затем отправьте пример из `POST /api/v1/bookings` и откройте `GET /api/v1/guests/1/bookings`. У гостя появится бронь в статусе `pending`, номера будут удержаны на выбранные даты.
+**Контрольный пример.** Выберите эту команду вместо предыдущей для сценария из раздела 3.
 
-`docker compose down` остановит сервисы и сохранит данные.
+```bash
+docker compose exec -T db psql -X -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 < sql/demo_data.sql
+```
 
-### Локальный запуск
+Если основная база уже занята, для контрольного примера можно запустить отдельный экземпляр на порту 8001. У него будут свои контейнеры и том.
 
-С установленными PostgreSQL 16 и `uv` можно запустить API локально. Создайте пустую БД от роли с правом `CREATEDB`.
+```bash
+HTTP_LISTEN=127.0.0.1:8001 docker compose -p booking-demo up -d --build --wait
+docker compose -p booking-demo exec -T db psql -X -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 < sql/demo_data.sql
+```
+
+## 3. Демонстрация через Swagger
+
+Откройте `/docs` на порту 8000 или 8001. Для всех прикладных операций используется префикс `/api/v1`.
+
+1. Вызовите `GET /rooms/2/rates`. У номера 102 отеля «Волга» с 15 июля действует цена 4 200 за ночь.
+2. Выполните `POST /bookings` с телом ниже. Ожидается сумма 8 400 за две ночи. Запомните `booking_id` из ответа. Повторный запрос с теми же датами вернёт `409 rooms_unavailable`.
+3. Подтвердите бронь через `PATCH /bookings/{id}/decision` с `{"staff_id":1,"decision":"confirmed"}`. В `GET /bookings/{id}/history` появится переход из `pending` в `confirmed`.
+4. Вызовите `GET /hotels/1/reports/occupancy` с `date_from=2030-07-14` и `date_to=2030-07-18`. После создания брони по ночам занято 1, 3, 2 и 0 номеров из трёх.
+5. Для проверки расчётов по другой брони вызовите `GET /bookings/2/balance`. Стоимость 12 200, оплачено 5 000, остаток 7 200.
+
+```json
+{
+  "hotel_id": 1, "guest_id": 1, "room_ids": [2], "guest_count": 2,
+  "check_in": "2030-07-15", "check_out": "2030-07-17"
+}
+```
+
+Остановить основную систему с сохранением данных можно через `docker compose down`, отдельный пример — через `docker compose -p booking-demo down`.
+
+## 4. Где искать SQL
+
+| Файл | Содержание |
+|---|---|
+| [001_schema.sql](src/hotel_booking/migrations/001_schema.sql) | Создание исходной схемы. Разделы 1–5 содержат типы и таблицы, 6–7 индексы, 8–11 функции, представления, триггеры и аудит, 12 импорт, 13 права |
+| [002_room_history.sql](src/hotel_booking/migrations/002_room_history.sql) | Изменение заполненной базы. Восстанавливаем дату ввода и проданный тип, задаём ограничения и сохраняем тип при новых продажах. Приводим email к нижнему регистру |
+| [queries](src/hotel_booking/repositories/queries) | Десять запросов приложения, в том числе семь отчётов. Параметры `$1`, `$2` и далее передаются через asyncpg |
+| [sql](sql) | Наполнение и эксперимент с индексами. Эти файлы выполняются вручную, в миграции не входят |
+
+[Мигратор](src/hotel_booking/migrate.py) фиксирует каждую версию в `schema_migrations` в одной транзакции с её SQL. База со всеми шестью версиями предыдущей редакции сохраняет свою историю, повторно создавать схему не нужно. Если старый запуск остановился между версиями 001 и 005, завершите установку предыдущей редакцией до `006_query_indexes` перед обновлением. Удалять том не требуется.
+
+## 5. Пакетный импорт тарифов
+
+Подготовьте CSV с заголовком `hotel_id,room_number,valid_from,nightly_rate`. Пример строки — `1,102,2031-01-01,4700.00`. Дата начала должна быть не раньше текущего дня. Импорт выполняется владельцем. Путь к файлу задаётся на машине, с которой запускают команду.
+
+```bash
+docker compose exec -T db psql -X -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 \
+  -c "\copy room_rate_import (hotel_id,room_number,valid_from,nightly_rate) FROM STDIN WITH (FORMAT csv, HEADER true)" \
+  -c "SELECT * FROM import_room_rates()" \
+  -c "SELECT line_no, error FROM room_rate_import WHERE error IS NOT NULL ORDER BY line_no" < rates.csv
+```
+
+Временные ошибки в содержимом отдельных строк не мешают загрузке остальных. Исходные текстовые поля и причины отказа доступны в `room_rate_import`.
+
+## 6. Автоматические проверки
+
+Нужны `uv` и отдельный сервер PostgreSQL 16 с правами `CREATEDB` и `CREATEROLE`. Тесты поднимают API и при необходимости воркер, создают отдельную базу на сценарий и удаляют её после проверки. Они задают пароль кластерной роли `hotel_app`, поэтому используйте тестовый сервер отдельно от работающего приложения.
 
 ```bash
 uv sync --locked
-createdb hotel_booking_demo
-DATABASE_URL='postgresql:///hotel_booking_demo' APP_DB_PASSWORD=app-password uv run --locked hotel-booking-migrate
-psql -X -v ON_ERROR_STOP=1 -d hotel_booking_demo -f sql/demo_data.sql
-DATABASE_URL='postgresql:///hotel_booking_demo' uv run --locked hotel-booking-init-queue
-export DATABASE_URL='postgresql://hotel_app:app-password@localhost/hotel_booking_demo'
-uv run --locked uvicorn hotel_booking.web.app:app --host 127.0.0.1
-```
-
-Миграции создают роль `hotel_app`, поэтому владельцу БД нужно право `CREATEROLE`. В другом терминале запустите воркер командой `DATABASE_URL='postgresql://hotel_app:app-password@localhost/hotel_booking_demo' uv run --locked hotel-booking-worker`.
-
-## Данные
-
-`sql/demo_data.sql` — небольшой набор с бронями в июле 2030 года. На нём построены примеры выше и функциональные тесты.
-
-`sql/seed.sql` генерирует воспроизводимый набор относительно текущей даты: брони за два года назад и на три месяца вперёд, история статусов, проживания, уборки, платежи и возвраты. Масштаб — число гостиниц по 25 номеров. По умолчанию одна гостиница — около 25 000 строк в 13 таблицах. При `seed.scale=40` получается около 120 000 броней — на этом наборе снято [исследование производительности](docs/performance.md). Скрипт загружается в пустую БД вместо демоданных.
-
-```bash
-docker compose exec -T -e PGOPTIONS='-c seed.scale=40' db psql -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 < sql/seed.sql
-```
-
-Прайс-лист тарифов загружается пакетом. CSV копируется как текст в промежуточную таблицу, затем `import_room_rates()` проверяет и переносит каждую строку отдельно. Отклонённые строки остаются в `room_rate_import` с причиной. Даты — в формате `ГГГГ-ММ-ДД`, тариф нельзя начать в прошлом.
-
-```sql
-\copy room_rate_import (hotel_id, room_number, valid_from, nightly_rate) FROM 'rates.csv' WITH (FORMAT csv, HEADER true)
-SELECT * FROM import_room_rates();
-SELECT line_no, hotel_id, room_number, error FROM room_rate_import WHERE error IS NOT NULL;
-```
-
-## Тесты
-
-Тестам нужен PostgreSQL 16 и роль с правами `CREATEDB` и `CREATEROLE`. Каждый тест создаёт отдельную БД, применяет миграции и демоданные, запускает API и воркер под ролью `hotel_app`.
-
-```bash
 TEST_DATABASE_URL='postgresql:///postgres' uv run --locked pytest
 uv run --locked ruff check .
 uv run --locked ruff format --check .
 uv run --locked mypy
 ```
 
-## Документация
-
-- [Модель данных](docs/model.md): ER-диаграмма, функциональные зависимости, политика удаления, что проверяет база и что приложение, производные данные и история.
-- [Конкурентный доступ](docs/concurrency.md): двойное бронирование без защиты и с защитой на двух сессиях `psql`.
-- [Производительность](docs/performance.md): планы запросов до и после индексов, цена записи.
-
-[Схема связей](sql/schema.erd.json) · [Миграции](src/hotel_booking/migrations) · [Функциональные тесты](tests_functional)
+Для отдельного теста миграции с сохранением существующих данных укажите `tests_functional/test_migrations.py` после `pytest`. Для проверки генератора — `tests_functional/test_generated_data.py`.

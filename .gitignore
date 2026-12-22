@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local preparation for the oral defence and macOS metadata
+docs/defense/
+docs/agent_task_*.md
+.DS_Store

@@ -1,13 +1,19 @@
--- Performance study of the indexes from migration 006_query_indexes.
--- Run on a database filled by sql/seed.sql with seed.scale=40:
---   psql -X -v ON_ERROR_STOP=1 -f sql/bench/indexes.sql
--- Every measurement runs in a transaction that is rolled back, so the database does not change.
+-- Сравнение трёх запросов и двух вставок без восьми дополнительных индексов и с ними.
+-- Запускать в отдельной БД после generate_data.sql с data.hotels = 40.
+-- ROLLBACK восстановит индексы и строки, но значения последовательностей будут израсходованы.
+\set ON_ERROR_STOP on
 \set hotel_id 7
 \set guest_id 4242
 \pset pager off
 
--- Texts below are the application queries: list_bookings in repositories/bookings.py and
--- queries/booking_value_by_room_type.sql, queries/staff_activity.sql.
+DO $$
+BEGIN
+    IF (SELECT count(*) FROM bookings) < 100000 THEN
+        RAISE EXCEPTION 'Сначала загрузите набор не менее 100 000 броней в отдельную БД';
+    END IF;
+END $$;
+
+-- 1. Брони гостя, стоимость ночей по типам номеров и активность персонала.
 PREPARE guest_bookings(bigint, bigint, booking_status, integer, integer) AS
 SELECT booking.id, booking.guest_id, booking.hotel_id, booking.guest_count, booking.status, booking.created_at,
        booking.total_amount
@@ -81,7 +87,7 @@ CROSS JOIN period
 WHERE employee.hotel_id = $1
 ORDER BY employee.id;
 
--- Ten thousand new bookings with one position each, with journal and audit triggers firing.
+-- 2. Стоимость записи 10 000 броней с одной позицией в каждой.
 PREPARE insert_bookings AS
 INSERT INTO bookings (hotel_id, guest_id, guest_count)
 SELECT room.hotel_id, 1 + i % 8000, 1
@@ -89,7 +95,7 @@ FROM generate_series(0, 9999) AS i
 JOIN rooms AS room ON room.id = 1 + i % 1000
 ORDER BY i;
 
--- Each new booking gets a room of its hotel; the k-th booking of a hotel takes room k mod 25 in slot k / 25.
+-- Номера выбираем по кругу внутри гостиницы. Через 25 броней сдвигаем даты на четыре дня.
 PREPARE insert_positions AS
 INSERT INTO booking_rooms (booking_id, room_id, hotel_id, check_in, check_out, agreed_nightly_rate)
 SELECT booking.id, room.id, booking.hotel_id,
@@ -103,25 +109,29 @@ JOIN (
     FROM rooms
 ) AS room ON room.hotel_id = booking.hotel_id AND room.r = booking.k % 25;
 
-\echo '=== Without the indexes of migration 006 ==='
+\echo '=== Без восьми дополнительных индексов ==='
 BEGIN;
 DROP INDEX bookings_guest_idx, booking_rooms_hotel_check_out_idx, booking_status_history_staff_idx,
     room_stays_checked_in_by_idx, room_stays_checked_out_by_idx, housekeeping_tasks_assigned_idx,
     payments_cash_by_staff_idx, refunds_completed_by_staff_idx;
 EXECUTE guest_bookings(:guest_id, NULL, NULL, 100, 0);
 EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) EXECUTE guest_bookings(:guest_id, NULL, NULL, 100, 0);
+EXECUTE booking_value(:hotel_id, current_date - 30, current_date);
 EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) EXECUTE booking_value(:hotel_id, current_date - 30, current_date);
+EXECUTE staff_activity(:hotel_id, current_date - 30, current_date);
 EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) EXECUTE staff_activity(:hotel_id, current_date - 30, current_date);
-EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) EXECUTE insert_bookings;
-EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) EXECUTE insert_positions;
+EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF) EXECUTE insert_bookings;
+EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF) EXECUTE insert_positions;
 ROLLBACK;
 
-\echo '=== With the indexes of migration 006 ==='
+\echo '=== С восемью дополнительными индексами ==='
 BEGIN;
 EXECUTE guest_bookings(:guest_id, NULL, NULL, 100, 0);
 EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) EXECUTE guest_bookings(:guest_id, NULL, NULL, 100, 0);
+EXECUTE booking_value(:hotel_id, current_date - 30, current_date);
 EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) EXECUTE booking_value(:hotel_id, current_date - 30, current_date);
+EXECUTE staff_activity(:hotel_id, current_date - 30, current_date);
 EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) EXECUTE staff_activity(:hotel_id, current_date - 30, current_date);
-EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) EXECUTE insert_bookings;
-EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) EXECUTE insert_positions;
+EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF) EXECUTE insert_bookings;
+EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF) EXECUTE insert_positions;
 ROLLBACK;

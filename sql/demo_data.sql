@@ -1,3 +1,6 @@
+-- Контрольный пример для Swagger и тестов. Выполняется после 002 на пустой базе.
+-- Две гостиницы в Казани. В отеле № 1 свободен номер 102 (id = 2) с 15 по 17 июля 2030.
+-- Для проверки отчётов на тысячах записей используйте generate_data.sql в другой базе.
 BEGIN;
 
 LOCK TABLE hotels, staff_members, room_types, guests IN SHARE ROW EXCLUSIVE MODE;
@@ -8,12 +11,12 @@ BEGIN
        OR EXISTS (SELECT 1 FROM staff_members)
        OR EXISTS (SELECT 1 FROM room_types)
        OR EXISTS (SELECT 1 FROM guests) THEN
-        RAISE EXCEPTION 'Load demo data into an empty hotel_booking database';
+        RAISE EXCEPTION 'Для демонстрации нужна пустая база';
     END IF;
 END;
 $$;
 
--- Demo history is loaded as it was recorded, so the journal and audit triggers stay off until COMMIT.
+-- История уже приведена ниже. На время загрузки отключаем пользовательские триггеры.
 ALTER TABLE rooms DISABLE TRIGGER USER;
 ALTER TABLE room_rates DISABLE TRIGGER USER;
 ALTER TABLE bookings DISABLE TRIGGER USER;
