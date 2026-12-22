@@ -283,24 +283,24 @@ class LockedBooking:
 
 @dataclass(frozen=True, slots=True)
 class BookingPosition:
-    """Room position used to check whether a room is still reserved."""
+    """Room reserved within a booking for the planned dates."""
 
     room_id: int
     """Reserved room identifier."""
+    check_in: date
+    """Planned arrival date."""
+    check_out: date
+    """Planned departure date."""
     cancelled_at: datetime | None
     """Time when the room position was cancelled, if applicable."""
 
 
 @dataclass(frozen=True, slots=True)
 class BookingRoom(BookingPosition):
-    """Booked room with the planned and actual stay dates."""
+    """Booked room with the price and the actual stay dates."""
 
     room_number: str
     """Room number within the hotel."""
-    check_in: date
-    """Planned arrival date."""
-    check_out: date
-    """Planned departure date."""
     agreed_nightly_rate: Decimal
     """Price per night fixed at the time of booking."""
     checked_in_at: datetime | None

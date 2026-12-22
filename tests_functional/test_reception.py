@@ -1,10 +1,14 @@
 import httpx
 import pytest
 
+from tests_functional.support import TestDatabase, move_booking
+
 API: str = '/api/v1'
 
 
-def test_check_in_for_a_confirmed_booking_opens_a_stay(api: httpx.Client) -> None:
+def test_check_in_for_a_confirmed_booking_opens_a_stay(*, api: httpx.Client, database: TestDatabase) -> None:
+    move_booking(database=database, booking_id=2)
+
     response = api.post(f'{API}/bookings/2/rooms/3/check-in', json={'staff_id': 1})
 
     assert response.status_code == 200
@@ -13,6 +17,28 @@ def test_check_in_for_a_confirmed_booking_opens_a_stay(api: httpx.Client) -> Non
     assert stay['checked_in_at'] is not None
     assert stay['checked_in_by'] == 1
     assert api.get(f'{API}/bookings/2').json()['status'] == 'checked_in'
+
+
+@pytest.mark.parametrize(
+    ('starts_in_days', 'status'),
+    [
+        pytest.param(1, 409, id='day-before-arrival'),
+        pytest.param(0, 200, id='arrival-day'),
+        pytest.param(-1, 200, id='last-night'),
+        pytest.param(-2, 409, id='departure-day'),
+    ],
+)
+def test_check_in_is_allowed_only_during_the_booked_dates(
+    *, api: httpx.Client, database: TestDatabase, starts_in_days: int, status: int
+) -> None:
+    move_booking(database=database, booking_id=2, starts_in_days=starts_in_days)
+
+    response = api.post(f'{API}/bookings/2/rooms/3/check-in', json={'staff_id': 1})
+
+    assert response.status_code == status
+    if status == 409:
+        assert response.json()['code'] == 'outside_stay_dates'
+        assert api.get(f'{API}/bookings/2').json()['status'] == 'confirmed'
 
 
 def test_check_in_requires_a_confirmed_booking(api: httpx.Client) -> None:

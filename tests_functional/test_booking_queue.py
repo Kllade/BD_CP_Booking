@@ -7,7 +7,7 @@ import asyncpg
 import httpx
 import pytest
 
-from tests_functional.support import TestDatabase, publish_job, wait_until
+from tests_functional.support import TestDatabase, move_booking, publish_job, wait_until
 
 BOOKINGS_URL: str = '/api/v1/bookings'
 BOOKING_REQUEST: dict[str, object] = {
@@ -195,11 +195,9 @@ def test_pgqueuer_holds_a_job_after_two_retries(*, api: httpx.Client, database: 
     assert api.post(BOOKINGS_URL, json=BOOKING_REQUEST).json()['code'] == 'rooms_unavailable'
 
 
-def test_booking_checkout_starts_housekeeping_workflow(
-    *,
-    api: httpx.Client,
-) -> None:
+def test_booking_checkout_starts_housekeeping_workflow(*, api: httpx.Client, database: TestDatabase) -> None:
     _submit_booking(api)
+    move_booking(database=database, booking_id=5)
 
     decision = api.patch(f'{BOOKINGS_URL}/5/decision', json={'decision': 'confirmed', 'staff_id': 1})
     arrival = api.post(f'{BOOKINGS_URL}/5/rooms/2/check-in', json={'staff_id': 1})

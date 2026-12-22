@@ -66,6 +66,22 @@ from tests_functional.support import TestDatabase
             asyncpg.CheckViolationError,
             id='backdated-rate',
         ),
+        pytest.param(
+            "UPDATE booking_rooms SET check_out = '9999-12-30' WHERE booking_id = 2",
+            asyncpg.CheckViolationError,
+            id='stay-longer-than-ninety-nights',
+        ),
+        pytest.param(
+            """
+            INSERT INTO booking_rooms
+                (booking_id, room_id, room_type_id, hotel_id, check_in, check_out, agreed_nightly_rate)
+            VALUES (2, 1, 1, 1, '2030-07-16', '2030-07-17', 3500);
+            INSERT INTO room_stays (booking_id, room_id, checked_in_by) VALUES (2, 1, 1);
+            UPDATE room_stays SET checked_out_at = NULL, checked_out_by = NULL WHERE id = 1;
+            """,
+            asyncpg.UniqueViolationError,
+            id='two-open-stays-in-one-room',
+        ),
     ],
 )
 def test_database_rejects_inconsistent_data(

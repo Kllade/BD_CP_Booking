@@ -146,6 +146,45 @@ def test_cancellation_rejects_an_invalid_state_or_position(
     assert response.json()['code'] == code
 
 
+def test_cancelling_one_of_two_rooms_keeps_the_booking_and_refunds_the_difference(api: httpx.Client) -> None:
+    request = {
+        'guest_id': 1,
+        'hotel_id': 1,
+        'room_ids': [1, 2],
+        'guest_count': 2,
+        'check_in': '2030-07-20',
+        'check_out': '2030-07-22',
+    }
+    created = api.post(f'{API}/bookings', json=request).json()
+    booking_path = f'{API}/bookings/{created["booking_id"]}'
+    payment = {'amount': created['total_amount'], 'method': 'cash', 'staff_id': 1}
+    assert api.post(f'{booking_path}/payments', json=payment).status_code == 201
+
+    response = api.post(f'{booking_path}/rooms/2/cancel', json={'staff_id': 1})
+
+    assert response.status_code == 200
+    booking = response.json()
+    assert (created['total_amount'], booking['total_amount'], booking['status']) == ('15400.00', '7000.00', 'pending')
+    assert [(room['room_id'], room['cancelled_at'] is None) for room in booking['rooms']] == [(1, True), (2, False)]
+    [paid] = api.get(f'{booking_path}/payments').json()
+    assert [(refund['room_id'], refund['amount']) for refund in paid['refunds']] == [(2, '8400.00')]
+
+
+@pytest.mark.parametrize(
+    ('check_out', 'status'),
+    [pytest.param('2030-10-18', 200, id='ninety-nights'), pytest.param('2030-10-19', 422, id='ninety-one-nights')],
+)
+def test_booking_length_is_limited(*, api: httpx.Client, check_out: str, status: int) -> None:
+    request = {'guest_id': 1, 'hotel_id': 1, 'room_ids': [2], 'guest_count': 1, 'check_in': '2030-07-20'}
+
+    response = api.post(f'{API}/bookings', json={**request, 'check_out': check_out})
+
+    assert response.status_code == status
+    if status == 422:
+        assert response.json()['code'] == 'stay_too_long'
+        assert api.get(f'{API}/guests/1/bookings').json() == []
+
+
 def test_booking_cannot_start_in_the_past(api: httpx.Client) -> None:
     yesterday = date.today() - timedelta(days=1)
     response = api.post(

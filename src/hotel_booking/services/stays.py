@@ -1,6 +1,9 @@
+from datetime import date
+
 import asyncpg
 
 from hotel_booking.domain import (
+    BookingPosition,
     BookingStatus,
     Conflict,
     HousekeepingStatus,
@@ -27,12 +30,14 @@ async def check_in(*, connection: asyncpg.Connection, booking_id: int, room_id: 
     async with connection.transaction():
         booking = await _lock_reception_booking(connection=connection, booking_id=booking_id, staff_id=staff_id)
         current = booking.status
-        await _lock_active_position(connection=connection, booking_id=booking_id, room_id=room_id)
+        position = await _lock_active_position(connection=connection, booking_id=booking_id, room_id=room_id)
         stay = await stay_repo.get_stay(connection=connection, booking_id=booking_id, room_id=room_id)
         if stay is not None and stay.checked_out_at is None:
             return stay
         if stay is not None or current not in {BookingStatus.confirmed, BookingStatus.checked_in}:
             raise Conflict(code='check_in_not_allowed', message='В этот номер по данной брони заселиться нельзя')
+        if not position.check_in <= date.today() < position.check_out:
+            raise Conflict(code='outside_stay_dates', message='Заселить гостя можно только в даты брони')
         await _require_ready_room(connection=connection, room_id=room_id)
         result = await stay_repo.create_stay(
             connection=connection, booking_id=booking_id, room_id=room_id, staff_id=staff_id
@@ -101,11 +106,12 @@ async def change_cleaning_status(
         )
 
 
-async def _lock_active_position(*, connection: asyncpg.Connection, booking_id: int, room_id: int) -> None:
+async def _lock_active_position(*, connection: asyncpg.Connection, booking_id: int, room_id: int) -> BookingPosition:
     position = await bookings.require_position(connection=connection, booking_id=booking_id, room_id=room_id)
     if position.cancelled_at is not None:
         raise Conflict(code='room_cancelled', message='Номер отменён в этой брони')
     await catalog_repo.lock_rooms(connection=connection, room_ids=[room_id])
+    return position
 
 
 async def _lock_reception_booking(*, connection: asyncpg.Connection, booking_id: int, staff_id: int) -> LockedBooking:

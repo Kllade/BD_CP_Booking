@@ -102,6 +102,8 @@ def test_rate_import_loads_valid_rows_and_explains_rejected_ones(database: TestD
     [
         pytest.param('CREATE TABLE application_notes (id BIGINT)', id='ddl'),
         pytest.param('DELETE FROM payments WHERE id = 1', id='delete-money'),
+        pytest.param('UPDATE payments SET amount = 1 WHERE id = 3', id='change-paid-amount'),
+        pytest.param('UPDATE booking_rooms SET agreed_nightly_rate = 1 WHERE booking_id = 2', id='change-agreed-rate'),
         pytest.param('SELECT * FROM audit_log', id='read-audit'),
         pytest.param(
             'INSERT INTO room_rates (room_id, valid_from, nightly_rate, recorded_at) '
