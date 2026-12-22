@@ -1,4 +1,3 @@
-from asyncio import TaskGroup
 from datetime import date
 from decimal import Decimal
 
@@ -33,7 +32,7 @@ async def create_hotel(*, connection: asyncpg.Connection, name: str, city: str) 
 
 
 async def get_hotel(*, connection: asyncpg.Connection, hotel_id: int) -> Hotel:
-    hotel = await catalog_repo.get_hotel(db=connection, hotel_id=hotel_id)
+    hotel = await catalog_repo.get_hotel(connection=connection, hotel_id=hotel_id)
     return require_found(result=hotel, message='Гостиница не найдена')
 
 
@@ -54,7 +53,7 @@ async def create_room_type(*, connection: asyncpg.Connection, name: str, capacit
 
 
 async def get_room_type(*, connection: asyncpg.Connection, type_id: int) -> RoomType:
-    room_type = await catalog_repo.get_room_type(db=connection, type_id=type_id)
+    room_type = await catalog_repo.get_room_type(connection=connection, type_id=type_id)
     return require_found(result=room_type, message='Тип номера не найден')
 
 
@@ -90,27 +89,22 @@ async def list_rooms(*, connection: asyncpg.Connection, hotel_id: int) -> list[R
 
 async def create_room(
     *,
-    pool: asyncpg.Pool,
+    connection: asyncpg.Connection,
     hotel_id: int,
     room_type_id: int,
     number: str,
 ) -> Room:
-    async with TaskGroup() as group:
-        hotel_task = group.create_task(catalog_repo.get_hotel(db=pool, hotel_id=hotel_id))
-        room_type_task = group.create_task(catalog_repo.get_room_type(db=pool, type_id=room_type_id))
-    require_found(result=hotel_task.result(), message='Гостиница не найдена')
-    require_found(result=room_type_task.result(), message='Тип номера не найден')
-
-    async with pool.acquire() as connection:
-        try:
-            return await catalog_repo.create_room(
-                connection=connection,
-                hotel_id=hotel_id,
-                room_type_id=room_type_id,
-                number=number,
-            )
-        except asyncpg.UniqueViolationError as exc:
-            raise Conflict(code='duplicate_room_number', message='Такой номер уже есть в гостинице') from exc
+    await require_hotel(connection=connection, hotel_id=hotel_id)
+    await _require_room_type(connection=connection, type_id=room_type_id)
+    try:
+        return await catalog_repo.create_room(
+            connection=connection,
+            hotel_id=hotel_id,
+            room_type_id=room_type_id,
+            number=number,
+        )
+    except asyncpg.UniqueViolationError as exc:
+        raise Conflict(code='duplicate_room_number', message='Такой номер уже есть в гостинице') from exc
 
 
 async def get_room(*, connection: asyncpg.Connection, hotel_id: int, room_id: int) -> Room:
@@ -268,10 +262,10 @@ async def require_guest(*, connection: asyncpg.Connection, guest_id: int) -> Non
 
 
 async def require_hotel(*, connection: asyncpg.Connection, hotel_id: int) -> None:
-    hotel = await catalog_repo.get_hotel(db=connection, hotel_id=hotel_id)
+    hotel = await catalog_repo.get_hotel(connection=connection, hotel_id=hotel_id)
     require_found(result=hotel, message='Гостиница не найдена')
 
 
 async def _require_room_type(*, connection: asyncpg.Connection, type_id: int) -> None:
-    room_type = await catalog_repo.get_room_type(db=connection, type_id=type_id)
+    room_type = await catalog_repo.get_room_type(connection=connection, type_id=type_id)
     require_found(result=room_type, message='Тип номера не найден')

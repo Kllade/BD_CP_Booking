@@ -4,7 +4,7 @@ from fastapi import APIRouter, Response, status
 
 from hotel_booking.domain import RoomSort
 from hotel_booking.services import catalog
-from hotel_booking.web.dependencies import Connection, Pagination, PathId, Pool
+from hotel_booking.web.dependencies import Connection, Pagination, PathId
 from hotel_booking.web.mappers import response_list_mapper, response_mapper
 from hotel_booking.web.schemas import (
     AvailableRoomResponse,
@@ -91,9 +91,9 @@ async def list_rooms(*, connection: Connection, hotel_id: PathId) -> list[RoomRe
 
 
 @router.post('/hotels/{hotel_id}/rooms', status_code=status.HTTP_201_CREATED)
-async def create_room(*, pool: Pool, hotel_id: PathId, request: RoomRequest) -> RoomResponse:
+async def create_room(*, connection: Connection, hotel_id: PathId, request: RoomRequest) -> RoomResponse:
     room = await catalog.create_room(
-        pool=pool,
+        connection=connection,
         hotel_id=hotel_id,
         room_type_id=request.room_type_id,
         number=request.number,

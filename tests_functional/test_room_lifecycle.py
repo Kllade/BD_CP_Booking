@@ -119,7 +119,8 @@ def test_room_type_capacity_cannot_drop_below_active_bookings(*, api: httpx.Clie
 
 def test_room_without_bookings_is_deleted_with_its_rates(*, api: httpx.Client, database: TestDatabase) -> None:
     room = api.post(f'{API}/hotels/2/rooms', json={'number': '102', 'room_type_id': 1}).json()
-    assert api.post(f'{API}/rooms/{room["id"]}/rates', json={'valid_from': '2030-07-01', 'nightly_rate': '3000'})
+    rate = {'valid_from': '2030-07-01', 'nightly_rate': '3000'}
+    assert api.post(f'{API}/rooms/{room["id"]}/rates', json=rate).status_code == 201
 
     response = api.delete(f'{API}/hotels/2/rooms/{room["id"]}')
 
