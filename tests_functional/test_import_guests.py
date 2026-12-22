@@ -35,6 +35,24 @@ def test_import_accepts_valid_rows_and_journals_the_rest(*, api: httpx.Client, d
     ]
 
 
+def test_invalid_row_does_not_block_the_corrected_one(*, database: TestDatabase, tmp_path: Path) -> None:
+    source = tmp_path / 'corrected.csv'
+    source.write_text(
+        'full_name,email,phone\nОльга Лис,olga@example.org,8-900\nОльга Лис,olga@example.org,+79001234567\n',
+        encoding='utf-8',
+    )
+
+    result = _import(dsn=database.app_dsn, path=source)
+
+    assert (result.imported_rows, result.rejected_rows) == (1, 1)
+    assert database.fetch(query="SELECT phone FROM guests WHERE email = 'olga@example.org'") == [
+        {'phone': '+79001234567'}
+    ]
+    assert database.fetch(query='SELECT line_number, reason FROM guest_import_errors') == [
+        {'line_number': 1, 'reason': 'invalid_phone'}
+    ]
+
+
 def test_repeated_import_adds_no_duplicates(database: TestDatabase) -> None:
     _import(dsn=database.app_dsn, path=EXAMPLE_CSV)
 

@@ -209,6 +209,18 @@ def test_cancellations_report_keeps_guests_above_threshold(
     assert [(row['guest_id'], row['cancellations']) for row in response.json()] == expected
 
 
+def test_cancellations_report_ignores_requests_rejected_by_the_hotel(api: httpx.Client) -> None:
+    decision = {'decision': 'cancelled', 'staff_id': 5}
+    assert api.patch('/api/v1/bookings/4/decision', json=decision).status_code == 200
+    today = datetime.now(UTC).date()
+    period = {'date_from': today.isoformat(), 'date_to': (today + timedelta(days=1)).isoformat()}
+
+    response = api.get('/api/v1/hotels/2/reports/cancellations', params={**period, 'min_cancellations': 1})
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
 def test_status_report_uses_history_instead_of_current_status(api: httpx.Client) -> None:
     response = api.get(f'{REPORTS_URL}/status-changes', params=PERIOD)
 
