@@ -76,11 +76,7 @@ Swagger UI: http://127.0.0.1:8000/docs
 | Остановить, данные сохранятся | `docker compose down` |
 | Удалить базу, затем повторить шаги 2–5 | `docker compose down -v` |
 
-Если база уже создана по миграциям 001 и 002, примените только новую:
-
-```bash
-docker compose exec -T db psql -X -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 -1 -f - < sql/migrations/003_stay_rules.sql
-```
+Если база создана раньше, её нужно удалить и создать заново: схема в `001_schema.sql` изменилась.
 
 ## Сценарий показа
 

@@ -83,6 +83,7 @@ CREATE TABLE booking_rooms (
     FOREIGN KEY (hotel_id, booking_id) REFERENCES bookings (hotel_id, id) ON DELETE RESTRICT,
     FOREIGN KEY (hotel_id, room_id) REFERENCES rooms (hotel_id, id) ON DELETE RESTRICT,
     CHECK (check_in < check_out),
+    CONSTRAINT booking_rooms_stay_length CHECK (check_out - check_in <= 90),
     CONSTRAINT booking_rooms_no_overlap EXCLUDE USING gist (
         room_id WITH =, daterange(check_in, check_out) WITH &&
     ) WHERE (cancelled_at IS NULL)
@@ -172,8 +173,9 @@ CREATE TABLE housekeeping_tasks (
 -- 6. Индексы
 CREATE INDEX bookings_hotel_status_idx ON bookings (hotel_id, status, id);
 CREATE INDEX booking_rooms_room_check_in_idx ON booking_rooms (room_id, check_in);
-CREATE INDEX booking_status_history_booking_idx ON booking_status_history (booking_id, id);
 CREATE INDEX room_stays_room_idx ON room_stays (room_id);
+-- В номере может быть только одно открытое проживание.
+CREATE UNIQUE INDEX room_stays_open_idx ON room_stays (room_id) WHERE checked_out_at IS NULL;
 CREATE INDEX housekeeping_tasks_status_idx ON housekeeping_tasks (status, created_at, id);
 CREATE INDEX staff_members_hotel_idx ON staff_members (hotel_id, role, id);
 CREATE INDEX payments_succeeded_idx ON payments (completed_at) WHERE status = 'succeeded';
@@ -280,8 +282,6 @@ CREATE TABLE audit_log (
     CHECK ((operation = 'DELETE') = (new_row IS NULL))
 );
 
-CREATE INDEX audit_log_table_idx ON audit_log (table_name, changed_at);
-
 CREATE FUNCTION audit_row_change() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
@@ -340,11 +340,22 @@ GRANT SELECT ON
     booking_summary, room_rate_periods, hotel_daily_stats
 TO hotel_app;
 
-GRANT INSERT, UPDATE ON
+GRANT INSERT ON
     hotels, staff_members, room_types, rooms, guests, bookings, booking_rooms,
     payments, refunds, room_stays, housekeeping_tasks
 TO hotel_app;
 GRANT INSERT (room_id, valid_from, nightly_rate) ON room_rates TO hotel_app;
+
+-- Справочники меняются целиком, в остальных таблицах — только нужные столбцы.
+-- Например, сумму платежа и цену в брони приложение изменить не может.
+GRANT UPDATE ON hotels, room_types, rooms, guests TO hotel_app;
+GRANT UPDATE (dismissed_at) ON staff_members TO hotel_app;
+GRANT UPDATE (status) ON bookings TO hotel_app;
+GRANT UPDATE (cancelled_at) ON booking_rooms TO hotel_app;
+GRANT UPDATE (status, completed_at) ON payments TO hotel_app;
+GRANT UPDATE (status, completed_at, processed_by, provider_ref) ON refunds TO hotel_app;
+GRANT UPDATE (checked_out_at, checked_out_by) ON room_stays TO hotel_app;
+GRANT UPDATE (status, assigned_to, started_at, completed_at) ON housekeeping_tasks TO hotel_app;
 
 -- Удалять можно только записи справочников без зависимых операций.
 GRANT DELETE ON room_types, rooms, guests TO hotel_app;
