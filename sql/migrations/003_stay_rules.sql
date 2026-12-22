@@ -1,4 +1,4 @@
--- 005. Срок проживания, права приложения и лишние индексы
+-- 003. Срок проживания, права приложения и лишние индексы
 
 -- 1. Представления для отчётов разворачивают бронь в отдельные ночи.
 -- Бронь на тысячи лет остановила бы их пересчёт, поэтому срок ограничен.
@@ -22,5 +22,5 @@ GRANT UPDATE (checked_out_at, checked_out_by) ON room_stays TO hotel_app;
 GRANT UPDATE (status, assigned_to, started_at, completed_at) ON housekeeping_tasks TO hotel_app;
 
 -- 4. Историю брони находит индекс ограничения UNIQUE (booking_id, new_status).
--- Журналы аудита и импорта приложение только пополняет, поиска по ним в сценариях нет.
-DROP INDEX booking_status_history_booking_idx, audit_log_table_idx, guest_import_errors_batch_idx;
+-- Журнал аудита приложение только пополняет, поиска по нему в сценариях нет.
+DROP INDEX booking_status_history_booking_idx, audit_log_table_idx;

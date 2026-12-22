@@ -1,4 +1,4 @@
--- Контрольный пример для Swagger и тестов. Выполняется после всех миграций на пустой базе.
+-- Контрольный пример для Swagger и тестов. Выполняется после 002 на пустой базе.
 -- Две гостиницы в Казани. В отеле № 1 свободен номер 102 (id = 2) с 15 по 17 июля 2030.
 -- Для проверки отчётов на тысячах записей используйте generate_data.sql в другой базе.
 BEGIN;
@@ -112,6 +112,5 @@ ALTER TABLE bookings ENABLE TRIGGER USER;
 ALTER TABLE payments ENABLE TRIGGER USER;
 
 REFRESH MATERIALIZED VIEW hotel_daily_stats;
-SELECT refresh_monthly_revenue('demo_data');
 
 COMMIT;

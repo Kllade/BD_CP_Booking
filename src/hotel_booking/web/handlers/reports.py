@@ -5,16 +5,14 @@ from fastapi import APIRouter, Query
 
 from hotel_booking.services import reports
 from hotel_booking.web.dependencies import Connection, PathId
-from hotel_booking.web.mappers import response_list_mapper, response_mapper
+from hotel_booking.web.mappers import response_list_mapper
 from hotel_booking.web.schemas import (
     BookingValueResponse,
     DailyOccupancyResponse,
     DailyPaymentsResponse,
     DailyPerformanceResponse,
     DailyStatusChangesResponse,
-    DerivedRefreshResponse,
     GuestCancellationsResponse,
-    MonthlyRevenueResponse,
     StaffActivityResponse,
 )
 
@@ -97,31 +95,6 @@ async def daily_performance(
         connection=connection, hotel_id=hotel_id, date_from=date_from, date_to=date_to
     )
     return response_list_mapper(model=DailyPerformanceResponse, entities=days)
-
-
-@router.get('/revenue-by-type', summary='Выручка по типам номеров и месяцам')
-async def monthly_revenue_by_room_type(
-    *, connection: Connection, hotel_id: PathId, date_from: ReportStart, date_to: ReportEnd
-) -> list[MonthlyRevenueResponse]:
-    """Показать целые месяцы, которые пересекаются с периодом. Снимок обновляется раз в 15 минут."""
-    revenue = await reports.monthly_revenue_by_room_type(
-        connection=connection, hotel_id=hotel_id, date_from=date_from, date_to=date_to
-    )
-    return response_list_mapper(model=MonthlyRevenueResponse, entities=revenue)
-
-
-@router.post('/revenue-by-type/refresh', summary='Пересчитать снимок выручки')
-async def refresh_monthly_revenue(*, connection: Connection, hotel_id: PathId) -> DerivedRefreshResponse:
-    """Обновить общий для всех гостиниц снимок, не блокируя чтение."""
-    refresh = await reports.refresh_monthly_revenue(connection=connection, hotel_id=hotel_id)
-    return response_mapper(model=DerivedRefreshResponse, entity=refresh)
-
-
-@router.get('/revenue-by-type/refresh', summary='Когда снимок выручки обновлялся')
-async def last_monthly_revenue_refresh(*, connection: Connection, hotel_id: PathId) -> DerivedRefreshResponse | None:
-    """Вернуть последнее обновление снимка или null, если его ещё не было."""
-    refresh = await reports.last_monthly_revenue_refresh(connection=connection, hotel_id=hotel_id)
-    return response_mapper(model=DerivedRefreshResponse, entity=refresh) if refresh is not None else None
 
 
 @router.get('/cancellations', summary='Гости с повторными отменами')
