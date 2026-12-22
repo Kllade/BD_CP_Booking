@@ -12,6 +12,7 @@ from hotel_booking.domain import (
     BookingStatusChange,
     BookingSummary,
     Conflict,
+    InvalidRequest,
     LockedBooking,
     Page,
     RoomPrice,
@@ -120,6 +121,10 @@ async def create_positions(
         )
     except asyncpg.ExclusionViolationError as exc:
         raise Conflict(code='rooms_unavailable', message='Один из номеров уже занят на выбранные даты') from exc
+    except asyncpg.CheckViolationError as exc:
+        if exc.constraint_name != 'booking_rooms_stay_length':
+            raise
+        raise InvalidRequest(code='stay_too_long', message='Бронь не может быть длиннее 90 ночей') from exc
 
 
 async def lock_booking(*, connection: asyncpg.Connection, booking_id: int) -> LockedBooking | None:
@@ -186,7 +191,7 @@ async def list_active_room_ids(*, connection: asyncpg.Connection, booking_id: in
 
 async def get_position(*, connection: asyncpg.Connection, booking_id: int, room_id: int) -> BookingPosition | None:
     row = await connection.fetchrow(
-        'SELECT room_id, cancelled_at FROM booking_rooms WHERE booking_id = $1 AND room_id = $2',
+        'SELECT room_id, check_in, check_out, cancelled_at FROM booking_rooms WHERE booking_id = $1 AND room_id = $2',
         booking_id,
         room_id,
     )

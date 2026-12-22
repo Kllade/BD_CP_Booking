@@ -53,8 +53,8 @@ async def list_hotels(connection: asyncpg.Connection) -> list[Hotel]:
     return [hotel_mapper(row) for row in rows]
 
 
-async def get_hotel(*, db: asyncpg.Connection | asyncpg.Pool, hotel_id: int) -> Hotel | None:
-    row = await db.fetchrow('SELECT id, name, city FROM hotels WHERE id = $1', hotel_id)
+async def get_hotel(*, connection: asyncpg.Connection, hotel_id: int) -> Hotel | None:
+    row = await connection.fetchrow('SELECT id, name, city FROM hotels WHERE id = $1', hotel_id)
     return hotel_mapper(row) if row is not None else None
 
 
@@ -75,8 +75,8 @@ async def list_room_types(connection: asyncpg.Connection) -> list[RoomType]:
     return [room_type_mapper(row) for row in rows]
 
 
-async def get_room_type(*, db: asyncpg.Connection | asyncpg.Pool, type_id: int) -> RoomType | None:
-    row = await db.fetchrow('SELECT id, name, capacity FROM room_types WHERE id = $1', type_id)
+async def get_room_type(*, connection: asyncpg.Connection, type_id: int) -> RoomType | None:
+    row = await connection.fetchrow('SELECT id, name, capacity FROM room_types WHERE id = $1', type_id)
     return room_type_mapper(row) if row is not None else None
 
 

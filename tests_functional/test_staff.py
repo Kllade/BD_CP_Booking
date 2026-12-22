@@ -1,6 +1,8 @@
 import httpx
 import pytest
 
+from tests_functional.support import TestDatabase, move_booking
+
 API: str = '/api/v1'
 
 
@@ -77,7 +79,8 @@ def test_cancel_booking_records_acting_employee(api: httpx.Client) -> None:
     'status',
     [pytest.param('done', id='finish-by-another'), pytest.param('in_progress', id='restart-by-another')],
 )
-def test_cleaning_can_only_be_continued_by_assignee(*, api: httpx.Client, status: str) -> None:
+def test_cleaning_can_only_be_continued_by_assignee(*, api: httpx.Client, database: TestDatabase, status: str) -> None:
+    move_booking(database=database, booking_id=2)
     room_path = f'{API}/bookings/2/rooms/3'
     assert api.post(f'{room_path}/check-in', json={'staff_id': 1}).status_code == 200
     assert api.post(f'{room_path}/check-out', json={'staff_id': 1}).status_code == 200

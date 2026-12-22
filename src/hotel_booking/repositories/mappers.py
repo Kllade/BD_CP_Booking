@@ -118,7 +118,12 @@ def booking_summary_mapper(row: asyncpg.Record) -> BookingSummary:
 
 
 def booking_position_mapper(row: asyncpg.Record) -> BookingPosition:
-    return BookingPosition(room_id=row['room_id'], cancelled_at=row['cancelled_at'])
+    return BookingPosition(
+        room_id=row['room_id'],
+        check_in=row['check_in'],
+        check_out=row['check_out'],
+        cancelled_at=row['cancelled_at'],
+    )
 
 
 def locked_booking_mapper(row: asyncpg.Record) -> LockedBooking:

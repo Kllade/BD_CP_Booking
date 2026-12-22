@@ -7,7 +7,7 @@ import asyncpg
 import httpx
 import pytest
 
-from tests_functional.support import TestDatabase, publish_job, wait_until
+from tests_functional.support import TestDatabase, move_booking, publish_job, wait_until
 
 BOOKINGS_URL: str = '/api/v1/bookings'
 BOOKING_REQUEST: dict[str, object] = {
@@ -199,11 +199,9 @@ def test_pgqueuer_holds_a_job_after_two_retries(*, api: httpx.Client, database: 
     assert api.post(BOOKINGS_URL, json=BOOKING_REQUEST).json()['code'] == 'rooms_unavailable'
 
 
-def test_booking_checkout_starts_housekeeping_workflow(
-    *,
-    api: httpx.Client,
-) -> None:
+def test_booking_checkout_starts_housekeeping_workflow(*, api: httpx.Client, database: TestDatabase) -> None:
     _submit_booking(api)
+    move_booking(database=database, booking_id=5)
 
     decision = api.patch(f'{BOOKINGS_URL}/5/decision', json={'decision': 'confirmed', 'staff_id': 1})
     arrival = api.post(f'{BOOKINGS_URL}/5/rooms/2/check-in', json={'staff_id': 1})
@@ -228,6 +226,7 @@ def test_checkout_queues_one_notification_and_blocks_check_in_before_worker_star
     *, api: httpx.Client, database: TestDatabase, worker: Worker
 ) -> None:
     database.execute('ALTER TABLE housekeeping_tasks ALTER COLUMN id RESTART WITH 42')
+    move_booking(database=database, booking_id=2)
     room = f'{BOOKINGS_URL}/2/rooms/3'
     actor = {'staff_id': 1}
     assert api.post(f'{room}/check-in', json=actor).status_code == 200
@@ -243,6 +242,8 @@ def test_checkout_queues_one_notification_and_blocks_check_in_before_worker_star
     booking_id = api.post(BOOKINGS_URL, json=next_stay).json()['booking_id']
     booking = f'{BOOKINGS_URL}/{booking_id}'
     assert api.patch(f'{booking}/decision', json={**actor, 'decision': 'confirmed'}).status_code == 200
+    move_booking(database=database, booking_id=2, starts_in_days=-2)
+    move_booking(database=database, booking_id=booking_id)
     blocked = api.post(f'{booking}/rooms/3/check-in', json=actor)
     assert blocked.status_code == 409
     assert blocked.json()['code'] == 'cleaning_required'
@@ -255,6 +256,7 @@ def test_checkout_queues_one_notification_and_blocks_check_in_before_worker_star
 
 
 def test_enqueue_failure_rolls_back_checkout(*, api: httpx.Client, database: TestDatabase) -> None:
+    move_booking(database=database, booking_id=2)
     room = f'{BOOKINGS_URL}/2/rooms/3'
     assert api.post(f'{room}/check-in', json={'staff_id': 1}).status_code == 200
     _reject_enqueue(database)

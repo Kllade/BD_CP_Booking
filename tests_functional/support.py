@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import date, timedelta
 from pathlib import Path
 from typing import ClassVar
 from urllib.parse import urlsplit
@@ -52,6 +53,15 @@ class TestDatabase:
             return [dict(row) for row in await connection.fetch(query)]
         finally:
             await connection.close()
+
+
+def move_booking(*, database: TestDatabase, booking_id: int, starts_in_days: int = 0) -> None:
+    """Move a two-night demo booking close to today: guests can check in only during the booked dates."""
+    check_in = date.today() + timedelta(days=starts_in_days)
+    database.execute(
+        f"UPDATE booking_rooms SET check_in = '{check_in}', check_out = '{check_in + timedelta(days=2)}' "
+        f'WHERE booking_id = {booking_id}'
+    )
 
 
 async def publish_job(*, database: TestDatabase, entrypoint: str, payload: bytes) -> None:
