@@ -12,7 +12,7 @@ from hotel_booking.domain import (
 )
 from hotel_booking.repositories import catalog as catalog_repo
 from hotel_booking.repositories import stays as stay_repo
-from hotel_booking.services import bookings, catalog, staff
+from hotel_booking.services import bookings, catalog, jobs, staff
 from hotel_booking.services.validation import require_found, require_locked_booking
 
 CLEANING_TRANSITIONS: frozenset[tuple[HousekeepingStatus, HousekeepingStatus]] = frozenset(
@@ -55,7 +55,8 @@ async def check_out(*, connection: asyncpg.Connection, booking_id: int, room_id:
         if current != BookingStatus.checked_in:
             raise Conflict(code='check_out_not_allowed', message='Бронь должна быть в статусе проживания')
         closed = await stay_repo.close_stay(connection=connection, stay_id=stay.id, staff_id=staff_id)
-        await stay_repo.create_cleaning_task(connection=connection, stay_id=stay.id)
+        task_id = await stay_repo.create_cleaning_task(connection=connection, stay_id=stay.id)
+        await jobs.enqueue_cleaning_required(connection=connection, task_id=task_id)
         await bookings.reconcile_status(connection=connection, booking_id=booking_id, current=current)
         return closed
 

@@ -57,8 +57,19 @@ async def close_stay(*, connection: asyncpg.Connection, stay_id: int, staff_id: 
     return room_stay_mapper(row)
 
 
-async def create_cleaning_task(*, connection: asyncpg.Connection, stay_id: int) -> None:
-    await connection.execute('INSERT INTO housekeeping_tasks (room_stay_id) VALUES ($1)', stay_id)
+async def create_cleaning_task(*, connection: asyncpg.Connection, stay_id: int) -> int:
+    return await connection.fetchval('INSERT INTO housekeeping_tasks (room_stay_id) VALUES ($1) RETURNING id', stay_id)
+
+
+async def notify_cleaning_required(*, connection: asyncpg.Connection, task_id: int) -> None:
+    """Skip delayed notifications if housekeeping has already taken the task."""
+    await connection.execute(
+        """
+        SELECT pg_notify('cleaning_required', id::text)
+        FROM housekeeping_tasks WHERE id = $1 AND status = 'pending'
+        """,
+        task_id,
+    )
 
 
 async def get_cleaning_task(*, connection: asyncpg.Connection, task_id: int) -> HousekeepingTask | None:

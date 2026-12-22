@@ -1,6 +1,3 @@
--- 001. Создание базы бронирования гостиниц
--- Таблицы и индексы → функции и представления → триггеры → права.
--- 1. Расширение для сравнения ID в GiST и допустимые значения полей.
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 
 CREATE TYPE booking_status AS ENUM ('pending', 'confirmed', 'checked_in', 'checked_out', 'cancelled');

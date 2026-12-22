@@ -52,7 +52,7 @@ def test_invalid_booking_request_is_never_enqueued(
     assert api.get('/api/v1/guests/1/bookings').json() == []
 
 
-def test_enqueue_failure_rolls_back_the_reservation(*, api: httpx.Client, database: TestDatabase) -> None:
+def _reject_enqueue(database: TestDatabase) -> None:
     database.execute("""
         CREATE FUNCTION reject_test_enqueue() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
@@ -62,6 +62,10 @@ def test_enqueue_failure_rolls_back_the_reservation(*, api: httpx.Client, databa
         CREATE TRIGGER reject_test_enqueue AFTER INSERT ON pgqueuer
         FOR EACH ROW EXECUTE FUNCTION reject_test_enqueue();
     """)
+
+
+def test_enqueue_failure_rolls_back_the_reservation(*, api: httpx.Client, database: TestDatabase) -> None:
+    _reject_enqueue(database)
 
     response = api.post(BOOKINGS_URL, json=BOOKING_REQUEST, headers={'Connection': 'close'})
 
@@ -171,7 +175,7 @@ def test_worker_retries_notification_for_an_existing_reservation(
     (job,) = database.fetch(query=QUEUED_JOBS_SQL)
     assert api.get(f'{BOOKINGS_URL}/5').json()['rooms'][0]['room_id'] == 2
 
-    assert asyncio.run(_receive_notification(database=database, worker=worker)) == '5'
+    assert asyncio.run(_receive_notifications(database=database, worker=worker, channel='booking_reserved')) == ['5']
 
     assert database.fetch(query=RETRIES_SQL) == [{'job_id': job['id']}]
     assert database.fetch(query='SELECT last_value FROM notification_attempt') == [{'last_value': 2}]
@@ -220,6 +224,51 @@ def test_booking_checkout_starts_housekeeping_workflow(
     assert finished.json()['status'] == 'done'
 
 
+def test_checkout_queues_one_notification_and_blocks_check_in_before_worker_starts(
+    *, api: httpx.Client, database: TestDatabase, worker: Worker
+) -> None:
+    database.execute('ALTER TABLE housekeeping_tasks ALTER COLUMN id RESTART WITH 42')
+    room = f'{BOOKINGS_URL}/2/rooms/3'
+    actor = {'staff_id': 1}
+    assert api.post(f'{room}/check-in', json=actor).status_code == 200
+    departure = api.post(f'{room}/check-out', json=actor)
+    assert departure.status_code == 200
+    assert api.post(f'{room}/check-out', json=actor).json() == departure.json()
+    assert database.fetch(query="SELECT id FROM housekeeping_tasks WHERE status = 'pending'") == [{'id': 42}]
+    (job,) = database.fetch(query='SELECT entrypoint, payload FROM pgqueuer')
+    assert job['entrypoint'] == 'notify_cleaning_required'
+    assert isinstance(job['payload'], bytes) and json.loads(job['payload']) == {'task_id': 42}
+
+    next_stay = {**BOOKING_REQUEST, 'room_ids': [3], 'check_in': '2030-07-17', 'check_out': '2030-07-19'}
+    booking_id = api.post(BOOKINGS_URL, json=next_stay).json()['booking_id']
+    booking = f'{BOOKINGS_URL}/{booking_id}'
+    assert api.patch(f'{booking}/decision', json={**actor, 'decision': 'confirmed'}).status_code == 200
+    blocked = api.post(f'{booking}/rooms/3/check-in', json=actor)
+    assert blocked.status_code == 409
+    assert blocked.json()['code'] == 'cleaning_required'
+
+    # A delayed job for the already completed demo task must be skipped.
+    asyncio.run(publish_job(database=database, entrypoint='notify_cleaning_required', payload=b'{"task_id":1}'))
+    received = asyncio.run(_receive_notifications(database=database, worker=worker, channel='cleaning_required'))
+    assert received == ['42']
+    assert database.fetch(query="SELECT id FROM housekeeping_tasks WHERE status = 'pending'") == [{'id': 42}]
+
+
+def test_enqueue_failure_rolls_back_checkout(*, api: httpx.Client, database: TestDatabase) -> None:
+    room = f'{BOOKINGS_URL}/2/rooms/3'
+    assert api.post(f'{room}/check-in', json={'staff_id': 1}).status_code == 200
+    _reject_enqueue(database)
+
+    response = api.post(f'{room}/check-out', json={'staff_id': 1}, headers={'Connection': 'close'})
+
+    assert response.status_code == 500
+    assert database.fetch(query=QUEUED_JOBS_SQL) == []
+    assert database.fetch(query="SELECT id FROM housekeeping_tasks WHERE status = 'pending'") == []
+    details = api.get(f'{BOOKINGS_URL}/2').json()
+    assert details['status'] == 'checked_in'
+    assert details['rooms'][0]['checked_out_at'] is None
+
+
 def test_worker_schedules_statistics_refresh(*, database: TestDatabase, worker: Worker) -> None:
     schedules_sql = "SELECT expression FROM pgqueuer_schedules WHERE entrypoint = 'refresh_hotel_daily_stats'"
     with worker:
@@ -252,19 +301,19 @@ def _fail_notifications(*, database: TestDatabase, attempts: int) -> None:
     """)
 
 
-async def _receive_notification(*, database: TestDatabase, worker: Worker) -> str:
+async def _receive_notifications(*, database: TestDatabase, worker: Worker, channel: str) -> list[str]:
     connection = await asyncpg.connect(database.dsn)
-    received: asyncio.Queue[str] = asyncio.Queue()
+    received: list[str] = []
 
     def on_notification(connection: asyncpg.Connection, pid: int, channel: str, payload: str) -> None:
-        received.put_nowait(payload)
+        received.append(payload)
 
     try:
-        await connection.add_listener('booking_reserved', on_notification)
+        await connection.add_listener(channel, on_notification)
         with worker:
-            payload = await asyncio.wait_for(received.get(), timeout=20)
             await asyncio.to_thread(_wait_for_empty_queue, database)
-        return payload
+        await connection.execute('SELECT 1')
+        return received
     finally:
         await connection.close()
 
