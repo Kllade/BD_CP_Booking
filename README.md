@@ -1,54 +1,114 @@
 # Бронирование гостиниц
 
-REST API для поиска номеров, бронирования, оплаты, заселения и уборки. Стек — PostgreSQL 16, FastAPI, asyncpg и PgQueuer.
+REST API для гостиниц: поиск номеров, бронирование, оплата, заселение, уборка и отчёты. Стек: PostgreSQL 16, FastAPI, asyncpg, PgQueuer, Docker Compose.
 
-## Первый запуск
+## Предметная область
 
-Нужны Docker Compose и Bash или Zsh. Из корня проекта запустите PostgreSQL. Для уже настроенной базы переходите сразу к разделу «Запуск и демонстрация».
+Гость выбирает один или несколько номеров на нужные даты и создаёт заявку. Номера сразу закрепляются за ним. Администратор или управляющий подтверждает заявку или отклоняет её. Подтверждённую бронь оплачивают картой или наличными, можно частями. При заезде сотрудник отмечает заселение, при выезде создаётся задача на уборку. Если после отмены гость переплатил, система оформляет возврат.
 
-```bash
-if [ ! -e .env ]; then
-    (umask 077; printf 'POSTGRES_PASSWORD=%s\nAPP_DB_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env)
-fi
-docker compose up -d --wait db
+```mermaid
+erDiagram
+    hotels ||--o{ rooms : "номера"
+    hotels ||--o{ staff_members : "сотрудники"
+    hotels ||--o{ bookings : "брони"
+    room_types ||--o{ rooms : "тип"
+    rooms ||--o{ room_rates : "тарифы"
+    guests ||--o{ bookings : "гость"
+    bookings ||--|{ booking_rooms : "номера в брони"
+    rooms ||--o{ booking_rooms : "номер"
+    room_types ||--o{ booking_rooms : "проданный тип"
+    bookings ||--o{ booking_status_history : "история"
+    booking_rooms ||--o| room_stays : "проживание"
+    room_stays ||--o| housekeeping_tasks : "уборка"
+    bookings ||--o{ payments : "платежи"
+    payments ||--o{ refunds : "возвраты"
+    booking_rooms |o--o{ refunds : "отменённый номер"
 ```
 
-В пустой базе вручную создайте схему, примените миграции и задайте пароль роли приложения. Выполняйте команды по порядку, при ошибке остановитесь.
+Сотрудник, выполнивший действие, указывается в истории статусов, проживаниях, уборках, наличных платежах и возвратах.
+
+## Запуск
+
+Нужны Docker Compose и Bash или Zsh.
 
 ```bash
-docker compose exec -T db psql -X -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 -1 -f - < sql/migrations/001_schema.sql
-docker compose exec -T db psql -X -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 -1 -f - < sql/migrations/002_room_history.sql
-docker compose exec -T db psql -X -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 -1 -f - < sql/migrations/003_monthly_revenue.sql
-docker compose exec -T db psql -X -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 -1 -f - < sql/migrations/004_guest_import.sql
-docker compose exec -T db psql -X -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 <<'SQL'
-\getenv app_password APP_DB_PASSWORD
-ALTER ROLE hotel_app LOGIN PASSWORD :'app_password';
-SQL
-```
+# 1. Один раз создать файл с паролями
+[ -e .env ] || (umask 077; printf 'POSTGRES_PASSWORD=%s\nAPP_DB_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env)
 
-Загрузите один набор данных. Команда ниже создаёт 3 125 броней. Для примера в Swagger замените `generate_data.sql` на `demo_data.sql`.
+# 2. Запустить базу, API и обработчик. Миграции применятся сами
+docker compose up -d --build --wait
 
-```bash
+# 3. Загрузить данные: одна гостиница, 3 125 броней, даты считаются от сегодняшнего дня
 docker compose exec -T db psql -X -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 < sql/generate_data.sql
 ```
 
-## Запуск и демонстрация
+Swagger UI: http://127.0.0.1:8000/docs
+
+| Действие | Команда |
+|---|---|
+| Остановить, данные сохранятся | `docker compose down` |
+| Удалить базу и начать заново | `docker compose down -v` |
+
+Если база создана раньше, новые миграции из `sql/migrations` нужно применить вручную:
 
 ```bash
-docker compose up -d --build --wait
+docker compose exec -T db psql -X -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 -1 -f - < sql/migrations/005_stay_rules.sql
 ```
 
-Откройте [Swagger UI](http://127.0.0.1:8000/docs). На свежих данных из `demo_data.sql` выполните `POST /api/v1/bookings` с готовым примером для номера 102. Две ночи стоят 8 400 ₽. Повторный запрос вернёт `409 rooms_unavailable`.
+## Сценарий показа
 
-Гостей можно загрузить из CSV. В примере на демоданных 2 строки принимаются, 5 отклоняются. Причины записываются в `guest_import_errors`.
+Выполняется в Swagger на свежих данных, загруженных в тот же день. Адреса указаны без префикса `/api/v1`. Сотрудник 1 — администратор, 3 — горничная. Номера 105 и 107 имеют `id` 5 и 7. Даты в готовом примере подставляются при запуске API: если он запущен вчера, выполните `docker compose restart api`.
+
+| № | Запрос | Тело | Результат |
+|---|---|---|---|
+| 1 | `GET /rooms/available` | город Казань, с сегодня на 2 ночи, 2 гостя | Список свободных номеров с ценой |
+| 2 | `POST /bookings` | готовый пример: номера 5 и 7, 3 гостя, 2 ночи | Бронь `pending`, 15 400 ₽ |
+| 3 | `POST /bookings` ещё раз | то же самое | `409 rooms_unavailable`: номер нельзя продать дважды |
+| 4 | `PATCH /bookings/{id}/decision` | `{"decision": "confirmed", "staff_id": 1}` | Статус `confirmed` |
+| 5 | `POST /bookings/{id}/payments` | `{"amount": 15400, "method": "cash", "staff_id": 1}` | Платёж принят. Ещё 1 ₽ — `409 overpayment` |
+| 6 | `POST /bookings/{id}/rooms/7/cancel` | `{"staff_id": 1}` | Стоимость 7 700 ₽, создан возврат на 7 700 ₽ |
+| 7 | `GET /hotels/1/refunds`, затем `POST /refunds/{id}/complete` | `{"staff_id": 1}` | Возврат `completed` |
+| 8 | `POST /bookings/{id}/rooms/5/check-in`, затем `check-out` | `{"staff_id": 1}` | Гость заселён и выехал, создана задача на уборку |
+| 9 | `PATCH /housekeeping-tasks/{id}` | `{"status": "in_progress", "staff_id": 3}`, затем `"done"` | Номер снова готов |
+| 10 | `GET /hotels/1/reports/performance` | последние 7 дней | Продажи, загрузка и доход на номер по дням |
+
+История изменений этой брони в журнале аудита:
+
+```bash
+docker compose exec -T db psql -X -U hotel_booking -d hotel_booking -c "SELECT operation, table_name, staff_id, old_row->>'status' AS old_status, new_row->>'status' AS new_status FROM audit_log ORDER BY id"
+```
+
+## Импорт гостей из CSV
+
+В примере 7 строк: 3 принимаются, 4 отклоняются. Причины записываются в `guest_import_errors`.
 
 ```bash
 docker compose run --rm -v "$PWD/sql/guests_example.csv:/tmp/guests.csv:ro" api hotel-booking-import-guests /tmp/guests.csv
 docker compose exec -T db psql -X -U hotel_booking -d hotel_booking -c 'SELECT line_number, email, reason FROM guest_import_errors ORDER BY id'
 ```
 
-Остановка с сохранением данных — `docker compose down`. Для тестов нужен отдельный сервер PostgreSQL 16 с правами `CREATEDB` и `CREATEROLE`. Тесты меняют пароль роли `hotel_app` на всём сервере.
+Тарифы загружаются скриптом `sql/import_room_rates.sql`, порядок описан в начале файла.
+
+## Тесты
+
+Нужен [uv](https://docs.astral.sh/uv/). Тесты работают в отдельном PostgreSQL и не трогают основную базу. Полный прогон занимает около 4 минут.
 
 ```bash
-TEST_DATABASE_URL='postgresql:///postgres' uv run --locked pytest
+docker run -d --rm --name hotel-tests -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:16
+export TEST_DATABASE_URL='postgresql://postgres:test@127.0.0.1:55432/postgres'
+
+uv run --locked pytest                # все тесты
+uv run --locked pytest -k competing   # только одновременное бронирование одного номера
+
+docker stop hotel-tests
+```
+
+## Производительность
+
+Набор из 125 000 броней загружается в пустую базу. Скрипт выполняет три запроса и две вставки без восьми индексов и с ними, планы выводятся через `EXPLAIN (ANALYZE, BUFFERS)`.
+
+```bash
+docker compose down -v && docker compose up -d --wait
+docker compose exec -T -e PGOPTIONS='-c data.hotels=40' db psql -X -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 < sql/generate_data.sql
+docker compose exec -T db psql -X -U hotel_booking -d hotel_booking < sql/bench/indexes.sql
 ```

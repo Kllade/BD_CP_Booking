@@ -3,6 +3,8 @@ from datetime import date
 import httpx
 import pytest
 
+from tests_functional.support import TestDatabase
+
 CATALOG_URL: str = '/api/v1'
 
 
@@ -87,7 +89,8 @@ def test_list_rooms_limits_results_to_the_requested_hotel(api: httpx.Client) -> 
     ]
 
 
-def test_create_room_allows_reusing_a_number_from_another_hotel(api: httpx.Client) -> None:
+def test_create_room_allows_reusing_a_number_from_another_hotel(*, api: httpx.Client, database: TestDatabase) -> None:
+    [today] = database.fetch(query='SELECT current_date::text AS value')
     response = api.post(f'{CATALOG_URL}/hotels/2/rooms', json={'number': '102', 'room_type_id': 2})
 
     assert response.status_code == 201
@@ -96,7 +99,7 @@ def test_create_room_allows_reusing_a_number_from_another_hotel(api: httpx.Clien
         'hotel_id': 2,
         'number': '102',
         'room_type_id': 2,
-        'commissioned_on': date.today().isoformat(),
+        'commissioned_on': today['value'],
         'decommissioned_on': None,
     }
     assert api.get(f'{CATALOG_URL}/hotels/2/rooms').json()[-1] == response.json()
@@ -348,4 +351,5 @@ def test_swagger_exposes_the_demo_booking_and_reports(api: httpx.Client) -> None
     assert 'Swagger UI' in swagger.text
     assert '/api/v1/hotels/{hotel_id}/reports/occupancy' in openapi['paths']
     booking_body = openapi['paths']['/api/v1/bookings']['post']['requestBody']['content']['application/json']
-    assert booking_body['examples']['demo']['value']['room_ids'] == [2]
+    example = booking_body['examples']['demo']['value']
+    assert (example['room_ids'], example['check_in']) == ([5, 7], date.today().isoformat())

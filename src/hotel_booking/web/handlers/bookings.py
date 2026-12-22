@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Body
@@ -23,14 +24,14 @@ DemoBookingRequest = Annotated[
     Body(
         openapi_examples={
             'demo': {
-                'summary': 'Две ночи в номере 102 гостиницы «Волга»',
+                'summary': 'Две ночи в номерах 105 и 107 с сегодняшнего дня',
                 'value': {
                     'guest_id': 1,
                     'hotel_id': 1,
-                    'room_ids': [2],
-                    'guest_count': 2,
-                    'check_in': '2030-07-15',
-                    'check_out': '2030-07-17',
+                    'room_ids': [5, 7],
+                    'guest_count': 3,
+                    'check_in': date.today().isoformat(),
+                    'check_out': (date.today() + timedelta(days=2)).isoformat(),
                 },
             },
         },

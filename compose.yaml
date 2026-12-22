@@ -17,6 +17,8 @@ services:
       APP_DB_PASSWORD: "${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}"
     volumes:
       - postgres-data:/var/lib/postgresql/data
+      - ./sql/migrations:/migrations:ro
+      - ./sql/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "hotel_booking", "-d", "hotel_booking"]
       interval: 3s
