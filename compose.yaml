@@ -6,8 +6,6 @@ x-backend: &backend
   environment:
     DATABASE_URL: "postgresql://hotel_app:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}@db:5432/hotel_booking"
 
-x-owner-url: &owner-url "postgresql://hotel_booking:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/hotel_booking"
-
 services:
   db:
     image: postgres:16
@@ -16,6 +14,7 @@ services:
       POSTGRES_DB: hotel_booking
       POSTGRES_USER: hotel_booking
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+      APP_DB_PASSWORD: "${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -24,24 +23,14 @@ services:
       timeout: 3s
       retries: 20
 
-  migrate:
-    <<: *backend
-    command: ["hotel-booking-migrate"]
-    environment:
-      DATABASE_URL: *owner-url
-      APP_DB_PASSWORD: "${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}"
-    depends_on:
-      db:
-        condition: service_healthy
-
   queue-init:
     <<: *backend
     command: ["hotel-booking-init-queue"]
     environment:
-      DATABASE_URL: *owner-url
+      DATABASE_URL: "postgresql://hotel_booking:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/hotel_booking"
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      db:
+        condition: service_healthy
 
   api:
     <<: *backend

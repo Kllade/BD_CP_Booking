@@ -423,7 +423,7 @@ $$;
 
 REVOKE EXECUTE ON FUNCTION import_room_rates() FROM PUBLIC;
 
--- 13. Права приложения. Пароль устанавливает мигратор из переменной окружения.
+-- 13. Права приложения. Вход и пароль роли настраиваются отдельно через psql (см. README).
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'hotel_app') THEN

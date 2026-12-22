@@ -3,17 +3,15 @@ from pathlib import Path
 import asyncpg
 import pytest
 
-from tests_functional.support import TestDatabase, run_command
+from tests_functional.support import TestDatabase
 
 GENERATE_DATA_SQL: Path = Path(__file__).resolve().parents[1] / 'sql' / 'generate_data.sql'
 
 
-def test_generated_data_is_consistent(empty_database: TestDatabase) -> None:
-    run_command(database=empty_database, command='hotel-booking-migrate')
+def test_generated_data_is_consistent(schema: TestDatabase) -> None:
+    schema.execute(GENERATE_DATA_SQL.read_text(encoding='utf-8'))
 
-    empty_database.execute(GENERATE_DATA_SQL.read_text(encoding='utf-8'))
-
-    counts = empty_database.fetch(
+    counts = schema.fetch(
         query="""
         SELECT (SELECT count(*) FROM bookings) AS bookings,
                (SELECT count(*) FROM booking_status_history) AS history,
@@ -27,7 +25,7 @@ def test_generated_data_is_consistent(empty_database: TestDatabase) -> None:
     assert counts['history'] > counts['bookings']
     assert counts['payments'] > 0 and counts['refunds'] > 0 and counts['daily_stats'] > 0
     assert counts['statuses'] == 5
-    assert empty_database.fetch(
+    assert schema.fetch(
         query="""
         SELECT
             (SELECT count(*) FROM bookings AS booking

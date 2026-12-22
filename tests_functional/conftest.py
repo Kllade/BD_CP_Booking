@@ -10,7 +10,8 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from tests_functional.support import TestDatabase, application_process, run_command, wait_until
+from hotel_booking.queue import initialize
+from tests_functional.support import APP_DB_PASSWORD, TestDatabase, application_process, wait_until
 
 SQL_DIR: Path = Path(__file__).resolve().parents[1] / 'sql'
 
@@ -30,11 +31,20 @@ def empty_database() -> Iterator[TestDatabase]:
 
 
 @pytest.fixture
-def database(empty_database: TestDatabase) -> TestDatabase:
-    run_command(database=empty_database, command='hotel-booking-migrate')
-    empty_database.execute((SQL_DIR / 'demo_data.sql').read_text(encoding='utf-8'))
-    run_command(database=empty_database, command='hotel-booking-init-queue')
+def schema(empty_database: TestDatabase) -> TestDatabase:
+    """Prepare an isolated test database from the same SQL files used in psql."""
+    empty_database.execute((SQL_DIR / 'migrations' / '001_schema.sql').read_text(encoding='utf-8'))
+    empty_database.execute((SQL_DIR / 'migrations' / '002_room_history.sql').read_text(encoding='utf-8'))
     return empty_database
+
+
+@pytest.fixture
+def database(schema: TestDatabase, monkeypatch: pytest.MonkeyPatch) -> TestDatabase:
+    schema.execute(f"ALTER ROLE hotel_app LOGIN PASSWORD '{APP_DB_PASSWORD}'")
+    schema.execute((SQL_DIR / 'demo_data.sql').read_text(encoding='utf-8'))
+    monkeypatch.setenv('DATABASE_URL', schema.dsn)
+    initialize()
+    return schema
 
 
 @pytest.fixture

@@ -54,16 +54,6 @@ class TestDatabase:
             await connection.close()
 
 
-def run_command(*, database: TestDatabase, command: str, arguments: tuple[str, ...] = ()) -> None:
-    """Run a project console script as the database owner."""
-    subprocess.run(
-        [str(Path(sys.executable).with_name(command)), *arguments],
-        env={**os.environ, 'DATABASE_URL': database.dsn, 'APP_DB_PASSWORD': APP_DB_PASSWORD},
-        check=True,
-        timeout=30,
-    )
-
-
 async def publish_job(*, database: TestDatabase, entrypoint: str, payload: bytes) -> None:
     connection = await asyncpg.connect(database.dsn)
     try:
