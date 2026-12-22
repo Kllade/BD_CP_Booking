@@ -1,9 +1,3 @@
--- Учебный набор для работы с отчётами и сравнения планов PostgreSQL.
--- Одна гостиница: 25 номеров × 125 броней = 3 125 броней.
--- Для исследования: 40 гостиниц × 3 125 = 125 000 броней.
--- Масштаб задаётся перед запуском: SET data.hotels = 40;
--- Запускайте в пустой БД после обеих миграций, отдельно от demo_data.sql.
-
 BEGIN;
 SET LOCAL TIME ZONE 'UTC';
 LOCK TABLE hotels, staff_members, room_types, guests IN SHARE ROW EXCLUSIVE MODE;
@@ -18,12 +12,8 @@ END $$;
 
 -- Загружаем уже состоявшиеся события с их исходными датами и историей.
 -- На время транзакции отключаем пользовательские триггеры. Ключи, CHECK и EXCLUDE работают.
-ALTER TABLE rooms DISABLE TRIGGER USER;
-ALTER TABLE room_rates DISABLE TRIGGER USER;
 ALTER TABLE bookings DISABLE TRIGGER USER;
-ALTER TABLE booking_rooms DISABLE TRIGGER USER;
 ALTER TABLE payments DISABLE TRIGGER USER;
-ALTER TABLE refunds DISABLE TRIGGER USER;
 
 -- 1. Справочники. generate_series(1, n) даёт целые числа от 1 до n.
 CREATE TEMP TABLE parameters (hotels_count integer NOT NULL CHECK (hotels_count > 0)) ON COMMIT DROP;
@@ -92,7 +82,8 @@ SELECT v.*, g.id AS guest_id, rate.nightly_rate,
             ELSE 'confirmed' END::booking_status AS status
 FROM visits v CROSS JOIN parameters
 JOIN guests g ON g.email = 'guest' || (1 + (v.booking_id - 1 + v.booking_id / 200) % (200 * hotels_count)) || '@example.org'
-CROSS JOIN LATERAL room_rate_on(v.room_id, v.check_in) rate;
+JOIN room_rate_periods rate ON rate.room_id = v.room_id
+    AND daterange(rate.valid_from, rate.valid_to) @> v.check_in;
 
 INSERT INTO bookings (id, hotel_id, guest_id, guest_count, status, created_at) OVERRIDING SYSTEM VALUE
 SELECT booking_id, hotel_id, guest_id, 1 + booking_id % capacity, status, created_at
@@ -170,12 +161,8 @@ FROM payments p JOIN booking_rooms b USING (booking_id) JOIN employees e USING (
 WHERE cancelled_at IS NOT NULL;
 
 -- 7. Возвращаем штатную обработку новых операций и пересчитываем отчёт.
-ALTER TABLE rooms ENABLE TRIGGER USER;
-ALTER TABLE room_rates ENABLE TRIGGER USER;
 ALTER TABLE bookings ENABLE TRIGGER USER;
-ALTER TABLE booking_rooms ENABLE TRIGGER USER;
 ALTER TABLE payments ENABLE TRIGGER USER;
-ALTER TABLE refunds ENABLE TRIGGER USER;
 REFRESH MATERIALIZED VIEW hotel_daily_stats;
 COMMIT;
 

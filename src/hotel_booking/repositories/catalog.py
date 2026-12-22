@@ -38,7 +38,8 @@ ROOM_QUOTES_SQL: str = """
     FROM rooms AS room
     JOIN hotels AS hotel ON hotel.id = room.hotel_id
     JOIN room_types AS room_type ON room_type.id = room.room_type_id
-    LEFT JOIN LATERAL room_rate_on(room.id, $1::date) AS rate ON TRUE
+    LEFT JOIN room_rate_periods AS rate ON rate.room_id = room.id
+        AND daterange(rate.valid_from, rate.valid_to) @> $1::date
 """
 ROOM_ORDER: dict[RoomSort, str] = {
     RoomSort.cheapest: 'total_amount, quote.room_id',

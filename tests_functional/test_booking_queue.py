@@ -63,7 +63,7 @@ def test_enqueue_failure_rolls_back_the_reservation(*, api: httpx.Client, databa
         FOR EACH ROW EXECUTE FUNCTION reject_test_enqueue();
     """)
 
-    response = api.post(BOOKINGS_URL, json=BOOKING_REQUEST)
+    response = api.post(BOOKINGS_URL, json=BOOKING_REQUEST, headers={'Connection': 'close'})
 
     assert response.status_code == 500
     assert database.fetch(query=QUEUED_JOBS_SQL) == []

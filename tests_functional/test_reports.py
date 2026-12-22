@@ -111,7 +111,7 @@ def test_performance_report_changes_only_after_statistics_refresh(*, api: httpx.
     night = {'date_from': '2030-07-15', 'date_to': '2030-07-16'}
 
     stale = api.get(f'{REPORTS_URL}/performance', params=night).json()
-    database.execute('SELECT refresh_hotel_daily_stats()')
+    database.execute('CALL refresh_hotel_daily_stats()')
     fresh = api.get(f'{REPORTS_URL}/performance', params=night).json()
 
     assert (stale[0]['rooms_sold'], stale[0]['room_revenue']) == (2, '9600.00')

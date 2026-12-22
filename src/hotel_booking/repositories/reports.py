@@ -99,4 +99,4 @@ async def repeat_cancellations(
 
 
 async def refresh_daily_stats(connection: asyncpg.Connection) -> None:
-    await connection.execute('SELECT refresh_hotel_daily_stats()')
+    await connection.execute('CALL refresh_hotel_daily_stats()')

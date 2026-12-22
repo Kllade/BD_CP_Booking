@@ -97,15 +97,15 @@ ORDER BY i;
 
 -- Номера выбираем по кругу внутри гостиницы. Через 25 броней сдвигаем даты на четыре дня.
 PREPARE insert_positions AS
-INSERT INTO booking_rooms (booking_id, room_id, hotel_id, check_in, check_out, agreed_nightly_rate)
-SELECT booking.id, room.id, booking.hotel_id,
+INSERT INTO booking_rooms (booking_id, room_id, room_type_id, hotel_id, check_in, check_out, agreed_nightly_rate)
+SELECT booking.id, room.id, room.room_type_id, booking.hotel_id,
        current_date + 200 + 4 * (booking.k / 25), current_date + 202 + 4 * (booking.k / 25), 5000
 FROM (
     SELECT id, hotel_id, (row_number() OVER (PARTITION BY hotel_id ORDER BY id) - 1)::integer AS k
     FROM (SELECT id, hotel_id FROM bookings ORDER BY id DESC LIMIT 10000) AS latest
 ) AS booking
 JOIN (
-    SELECT id, hotel_id, (row_number() OVER (PARTITION BY hotel_id ORDER BY id) - 1)::integer AS r
+    SELECT id, hotel_id, room_type_id, (row_number() OVER (PARTITION BY hotel_id ORDER BY id) - 1)::integer AS r
     FROM rooms
 ) AS room ON room.hotel_id = booking.hotel_id AND room.r = booking.k % 25;
 

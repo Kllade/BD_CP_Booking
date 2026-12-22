@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 
 import asyncpg
 import httpx
@@ -18,6 +19,8 @@ API: str = '/api/v1'
 )
 def test_direct_status_update_is_journaled(*, database: TestDatabase, actor_sql: str, changed_by: int | None) -> None:
     database.execute(f"BEGIN; {actor_sql} UPDATE bookings SET status = 'confirmed' WHERE id = 4; COMMIT;")
+
+    database.execute('UPDATE bookings SET status = status WHERE id = 4')
 
     assert database.fetch(
         query="""
@@ -47,16 +50,16 @@ def test_staff_actions_are_audited_with_employee_and_application_role(
     ) == [{'table_name': 'payments', 'operation': 'INSERT', 'db_user': 'hotel_app', 'staff_id': 1, 'amount': 1000}]
 
 
-def test_catalog_changes_keep_old_and_new_rows(*, api: httpx.Client, database: TestDatabase) -> None:
-    assert api.put(f'{API}/hotels/1/rooms/1', json={'number': '101', 'room_type_id': 2}).status_code == 200
+def test_booking_audit_keeps_old_and_new_status(*, api: httpx.Client, database: TestDatabase) -> None:
+    assert api.patch(f'{API}/bookings/4/decision', json={'decision': 'confirmed', 'staff_id': 5}).status_code == 200
 
     assert database.fetch(
         query="""
-        SELECT operation, old_row ->> 'room_type_id' AS old_type, new_row ->> 'room_type_id' AS new_type
+        SELECT operation, old_row ->> 'status' AS old_status, new_row ->> 'status' AS new_status
         FROM audit_log
-        WHERE table_name = 'rooms'
+        WHERE table_name = 'bookings'
         """
-    ) == [{'operation': 'UPDATE', 'old_type': '1', 'new_type': '2'}]
+    ) == [{'operation': 'UPDATE', 'old_status': 'pending', 'new_status': 'confirmed'}]
 
 
 def test_rate_import_loads_valid_rows_and_explains_rejected_ones(database: TestDatabase) -> None:
@@ -72,9 +75,9 @@ def test_rate_import_loads_valid_rows_and_explains_rejected_ones(database: TestD
             ('2', '101', '01.09.2030', '4000.00');
     """)
 
-    result = database.fetch(query='SELECT * FROM import_room_rates()')
+    script = Path(__file__).resolve().parents[1] / 'sql' / 'import_room_rates.sql'
+    database.execute(script.read_text(encoding='utf-8'))
 
-    assert result == [{'imported_count': 1, 'rejected_count': 7}]
     assert [
         (row['line_no'], row['imported_at'] is not None, (row['error'] or '').split(':')[0])
         for row in database.fetch(query='SELECT line_no, imported_at, error FROM room_rate_import ORDER BY line_no')
@@ -101,10 +104,15 @@ def test_rate_import_loads_valid_rows_and_explains_rejected_ones(database: TestD
         pytest.param('DELETE FROM payments WHERE id = 1', id='delete-money'),
         pytest.param('SELECT * FROM audit_log', id='read-audit'),
         pytest.param(
+            'INSERT INTO room_rates (room_id, valid_from, nightly_rate, recorded_at) '
+            "VALUES (1, '2020-01-02', 100, '2020-01-01')",
+            id='forge-rate-timestamp',
+        ),
+        pytest.param(
             "INSERT INTO booking_status_history (booking_id, new_status) VALUES (4, 'confirmed')",
             id='forge-journal',
         ),
-        pytest.param('REFRESH MATERIALIZED VIEW hotel_daily_stats', id='refresh-without-function'),
+        pytest.param('REFRESH MATERIALIZED VIEW hotel_daily_stats', id='refresh-without-procedure'),
     ],
 )
 def test_application_role_has_only_the_privileges_it_needs(*, database: TestDatabase, query: str) -> None:
@@ -112,8 +120,8 @@ def test_application_role_has_only_the_privileges_it_needs(*, database: TestData
         asyncio.run(_execute(dsn=database.app_dsn, query=query))
 
 
-def test_application_role_can_refresh_statistics_through_the_function(database: TestDatabase) -> None:
-    asyncio.run(_execute(dsn=database.app_dsn, query='SELECT refresh_hotel_daily_stats()'))
+def test_application_role_can_refresh_statistics_through_the_procedure(database: TestDatabase) -> None:
+    asyncio.run(_execute(dsn=database.app_dsn, query='CALL refresh_hotel_daily_stats()'))
 
 
 async def _execute(*, dsn: str, query: str) -> None:

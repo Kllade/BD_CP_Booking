@@ -9,8 +9,9 @@ from tests_functional.support import TestDatabase
     [
         pytest.param(
             """
-            INSERT INTO booking_rooms (booking_id, room_id, hotel_id, check_in, check_out, agreed_nightly_rate)
-            VALUES (2, 1, 1, '2030-07-14', '2030-07-15', 3500)
+            INSERT INTO booking_rooms
+                (booking_id, room_id, room_type_id, hotel_id, check_in, check_out, agreed_nightly_rate)
+            VALUES (2, 1, 1, 1, '2030-07-14', '2030-07-15', 3500)
             """,
             asyncpg.ExclusionViolationError,
             id='overlapping-room-dates',
@@ -85,8 +86,9 @@ def test_database_accepts_non_conflicting_reservations(
     *, database: TestDatabase, room_id: int, check_in: str, check_out: str
 ) -> None:
     database.execute(f"""
-        INSERT INTO booking_rooms (booking_id, room_id, hotel_id, check_in, check_out, agreed_nightly_rate)
-        VALUES (2, {room_id}, 1, '{check_in}', '{check_out}', 3500)
+        INSERT INTO booking_rooms
+            (booking_id, room_id, room_type_id, hotel_id, check_in, check_out, agreed_nightly_rate)
+        VALUES (2, {room_id}, 1, 1, '{check_in}', '{check_out}', 3500)
     """)
 
     assert database.fetch(query='SELECT room_id FROM booking_rooms WHERE booking_id = 2 ORDER BY room_id') == [
