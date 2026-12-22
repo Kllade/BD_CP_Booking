@@ -113,6 +113,8 @@ def test_rate_import_loads_valid_rows_and_explains_rejected_ones(database: TestD
             id='forge-journal',
         ),
         pytest.param('REFRESH MATERIALIZED VIEW hotel_daily_stats', id='refresh-without-procedure'),
+        pytest.param('REFRESH MATERIALIZED VIEW monthly_room_type_revenue', id='refresh-revenue-without-function'),
+        pytest.param('DELETE FROM derived_refresh_log', id='rewrite-refresh-journal'),
     ],
 )
 def test_application_role_has_only_the_privileges_it_needs(*, database: TestDatabase, query: str) -> None:

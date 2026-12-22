@@ -12,6 +12,8 @@ from hotel_booking.services import bookings
 NOTIFY_BOOKING_RESERVED_ENTRYPOINT: str = 'notify_booking_reserved'
 REFRESH_STATISTICS_ENTRYPOINT: str = 'refresh_hotel_daily_stats'
 REFRESH_STATISTICS_SCHEDULE: str = '*/5 * * * *'
+REFRESH_REVENUE_ENTRYPOINT: str = 'refresh_monthly_revenue'
+REFRESH_REVENUE_SCHEDULE: str = '*/15 * * * *'
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,3 +43,8 @@ async def process_booking_reserved(*, connection: asyncpg.Connection, payload: b
 async def refresh_statistics(connection: asyncpg.Connection) -> None:
     """Rebuild the daily hotel statistics used by the performance report."""
     await report_repo.refresh_daily_stats(connection)
+
+
+async def refresh_revenue(connection: asyncpg.Connection) -> None:
+    """Rebuild the monthly revenue snapshot and record the refresh in its journal."""
+    await report_repo.refresh_monthly_revenue(connection=connection, triggered_by='worker')

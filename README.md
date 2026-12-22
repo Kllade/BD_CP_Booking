@@ -13,11 +13,12 @@ fi
 docker compose up -d --wait db
 ```
 
-В пустой базе вручную создайте схему, примените миграцию и задайте пароль роли приложения. Выполняйте команды по порядку, при ошибке остановитесь.
+В пустой базе вручную создайте схему, примените миграции и задайте пароль роли приложения. Выполняйте команды по порядку, при ошибке остановитесь.
 
 ```bash
 docker compose exec -T db psql -X -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 -1 -f - < sql/migrations/001_schema.sql
 docker compose exec -T db psql -X -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 -1 -f - < sql/migrations/002_room_history.sql
+docker compose exec -T db psql -X -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 -1 -f - < sql/migrations/003_monthly_revenue.sql
 docker compose exec -T db psql -X -U hotel_booking -d hotel_booking -v ON_ERROR_STOP=1 <<'SQL'
 \getenv app_password APP_DB_PASSWORD
 ALTER ROLE hotel_app LOGIN PASSWORD :'app_password';

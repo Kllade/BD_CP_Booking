@@ -7,8 +7,10 @@ from hotel_booking.domain import (
     DailyBookingStatusChanges,
     DailyOccupancy,
     DailyPerformance,
+    DerivedRefresh,
     GuestCancellations,
     InvalidRequest,
+    MonthlyRoomTypeRevenue,
     StaffActivity,
 )
 from hotel_booking.finance import DailyPayments
@@ -95,6 +97,26 @@ async def repeat_cancellations(
         date_to=date_to,
         min_cancellations=min_cancellations,
     )
+
+
+async def monthly_revenue_by_room_type(
+    *, connection: asyncpg.Connection, hotel_id: int, date_from: date, date_to: date
+) -> list[MonthlyRoomTypeRevenue]:
+    await _validate_report(connection=connection, hotel_id=hotel_id, date_from=date_from, date_to=date_to)
+    return await report_repo.monthly_revenue_by_room_type(
+        connection=connection, hotel_id=hotel_id, date_from=date_from, date_to=date_to
+    )
+
+
+async def refresh_monthly_revenue(*, connection: asyncpg.Connection, hotel_id: int) -> DerivedRefresh:
+    """Rebuild the revenue snapshot, which is shared by all hotels."""
+    await catalog.require_hotel(connection=connection, hotel_id=hotel_id)
+    return await report_repo.refresh_monthly_revenue(connection=connection, triggered_by='api')
+
+
+async def last_monthly_revenue_refresh(*, connection: asyncpg.Connection, hotel_id: int) -> DerivedRefresh | None:
+    await catalog.require_hotel(connection=connection, hotel_id=hotel_id)
+    return await report_repo.last_monthly_revenue_refresh(connection)
 
 
 async def _validate_report(

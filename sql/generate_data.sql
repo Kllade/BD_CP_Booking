@@ -160,10 +160,11 @@ SELECT p.booking_id, p.id, p.amount, 'booking_cancelled',
 FROM payments p JOIN booking_rooms b USING (booking_id) JOIN employees e USING (hotel_id)
 WHERE cancelled_at IS NOT NULL;
 
--- 7. Возвращаем штатную обработку новых операций и пересчитываем отчёт.
+-- 7. Возвращаем штатную обработку новых операций и пересчитываем отчёты.
 ALTER TABLE bookings ENABLE TRIGGER USER;
 ALTER TABLE payments ENABLE TRIGGER USER;
 REFRESH MATERIALIZED VIEW hotel_daily_stats;
+SELECT refresh_monthly_revenue('generate_data');
 COMMIT;
 
 ANALYZE;

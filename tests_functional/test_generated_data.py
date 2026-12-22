@@ -41,10 +41,26 @@ def test_generated_data_is_consistent(schema: TestDatabase) -> None:
             (SELECT count(*) FROM refunds AS refund
              JOIN payments AS payment ON payment.id = refund.payment_id
              WHERE refund.amount <> payment.amount) AS refund_mismatches,
+            (SELECT count(*)
+             FROM (SELECT hotel_id, date_trunc('month', stay_date::timestamp)::date AS month_start,
+                          sum(rooms_sold) AS nights, sum(room_revenue) AS revenue
+                   FROM hotel_daily_stats GROUP BY 1, 2) AS daily
+             FULL JOIN (SELECT hotel_id, month_start, sum(booked_nights) AS nights, sum(revenue) AS revenue
+                        FROM monthly_room_type_revenue GROUP BY 1, 2) AS monthly USING (hotel_id, month_start)
+             WHERE (daily.nights, daily.revenue) IS DISTINCT FROM (monthly.nights, monthly.revenue)
+            ) AS revenue_mismatches,
             (SELECT count(*) FROM pg_trigger
              WHERE NOT tgisinternal AND tgenabled <> 'O') AS disabled_triggers
         """
-    ) == [{'status_mismatches': 0, 'payment_mismatches': 0, 'refund_mismatches': 0, 'disabled_triggers': 0}]
+    ) == [
+        {
+            'status_mismatches': 0,
+            'payment_mismatches': 0,
+            'refund_mismatches': 0,
+            'revenue_mismatches': 0,
+            'disabled_triggers': 0,
+        }
+    ]
 
 
 def test_generator_preserves_existing_bookings(database: TestDatabase) -> None:

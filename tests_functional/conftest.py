@@ -33,8 +33,8 @@ def empty_database() -> Iterator[TestDatabase]:
 @pytest.fixture
 def schema(empty_database: TestDatabase) -> TestDatabase:
     """Prepare an isolated test database from the same SQL files used in psql."""
-    empty_database.execute((SQL_DIR / 'migrations' / '001_schema.sql').read_text(encoding='utf-8'))
-    empty_database.execute((SQL_DIR / 'migrations' / '002_room_history.sql').read_text(encoding='utf-8'))
+    for migration in sorted((SQL_DIR / 'migrations').glob('*.sql')):
+        empty_database.execute(migration.read_text(encoding='utf-8'))
     return empty_database
 
 

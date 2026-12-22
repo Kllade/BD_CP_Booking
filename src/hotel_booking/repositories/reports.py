@@ -8,14 +8,18 @@ from hotel_booking.domain import (
     DailyBookingStatusChanges,
     DailyOccupancy,
     DailyPerformance,
+    DerivedRefresh,
     GuestCancellations,
+    MonthlyRoomTypeRevenue,
     StaffActivity,
 )
 from hotel_booking.finance import DailyPayments
 from hotel_booking.repositories.mappers import (
     booking_value_mapper,
     daily_payments_mapper,
+    derived_refresh_mapper,
     guest_cancellations_mapper,
+    monthly_revenue_mapper,
     occupancy_mapper,
     performance_mapper,
     staff_activity_mapper,
@@ -34,6 +38,9 @@ STAFF_ACTIVITY_SQL: str = files('hotel_booking.repositories').joinpath('queries/
 PERFORMANCE_SQL: str = files('hotel_booking.repositories').joinpath('queries/daily_performance.sql').read_text('utf-8')
 CANCELLATIONS_SQL: str = (
     files('hotel_booking.repositories').joinpath('queries/repeat_cancellations.sql').read_text('utf-8')
+)
+MONTHLY_REVENUE_SQL: str = (
+    files('hotel_booking.repositories').joinpath('queries/monthly_revenue_by_room_type.sql').read_text('utf-8')
 )
 
 
@@ -100,3 +107,29 @@ async def repeat_cancellations(
 
 async def refresh_daily_stats(connection: asyncpg.Connection) -> None:
     await connection.execute('CALL refresh_hotel_daily_stats()')
+
+
+async def monthly_revenue_by_room_type(
+    *, connection: asyncpg.Connection, hotel_id: int, date_from: date, date_to: date
+) -> list[MonthlyRoomTypeRevenue]:
+    rows = await connection.fetch(MONTHLY_REVENUE_SQL, hotel_id, date_from, date_to)
+    return [monthly_revenue_mapper(row) for row in rows]
+
+
+async def refresh_monthly_revenue(*, connection: asyncpg.Connection, triggered_by: str) -> DerivedRefresh:
+    """Rebuild the revenue snapshot and return its journal entry."""
+    row = await connection.fetchrow('SELECT * FROM refresh_monthly_revenue($1)', triggered_by)
+    return derived_refresh_mapper(row)
+
+
+async def last_monthly_revenue_refresh(connection: asyncpg.Connection) -> DerivedRefresh | None:
+    row = await connection.fetchrow(
+        """
+        SELECT object_name, refreshed_at, duration_ms, row_count, triggered_by
+        FROM derived_refresh_log
+        WHERE object_name = 'monthly_room_type_revenue'
+        ORDER BY refreshed_at DESC
+        LIMIT 1
+        """
+    )
+    return derived_refresh_mapper(row) if row is not None else None
