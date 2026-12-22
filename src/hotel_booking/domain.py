@@ -449,6 +449,38 @@ class DailyBookingStatusChanges:
 
 
 @dataclass(frozen=True, slots=True)
+class MonthlyRoomTypeRevenue:
+    """Revenue of one room category in one month, taken from the materialized view."""
+
+    month_start: date
+    """First day of the month."""
+    room_type_id: int
+    """Identifier of the room category."""
+    room_type: str
+    """Name of the room category."""
+    booked_nights: int
+    """Number of non-cancelled room nights in the month."""
+    revenue: Decimal
+    """Sum of the agreed nightly rates for those nights."""
+
+
+@dataclass(frozen=True, slots=True)
+class DerivedRefresh:
+    """Result of refreshing a materialized view."""
+
+    object_name: str
+    """Name of the refreshed object."""
+    refreshed_at: datetime
+    """Time when the refresh finished."""
+    duration_ms: Decimal
+    """Refresh duration in milliseconds."""
+    row_count: int
+    """Number of rows in the refreshed object."""
+    triggered_by: str
+    """Source of the refresh, such as the worker or the API."""
+
+
+@dataclass(frozen=True, slots=True)
 class DailyPerformance:
     """Sold rooms and revenue indicators for one night in a hotel."""
 

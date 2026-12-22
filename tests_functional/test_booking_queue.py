@@ -221,15 +221,18 @@ def test_booking_checkout_starts_housekeeping_workflow(
 
 
 def test_worker_schedules_statistics_refresh(*, database: TestDatabase, worker: Worker) -> None:
-    schedules_sql = "SELECT expression FROM pgqueuer_schedules WHERE entrypoint = 'refresh_hotel_daily_stats'"
+    schedules_sql = 'SELECT entrypoint, expression FROM pgqueuer_schedules ORDER BY entrypoint'
     with worker:
         wait_until(
-            ready=lambda: bool(database.fetch(query=schedules_sql)),
-            description='the worker to register the statistics refresh',
+            ready=lambda: len(database.fetch(query=schedules_sql)) == 2,
+            description='the worker to register both refreshes',
             timeout=20,
         )
 
-    assert database.fetch(query=schedules_sql) == [{'expression': '*/5 * * * *'}]
+    assert database.fetch(query=schedules_sql) == [
+        {'entrypoint': 'refresh_hotel_daily_stats', 'expression': '*/5 * * * *'},
+        {'entrypoint': 'refresh_monthly_revenue', 'expression': '*/15 * * * *'},
+    ]
 
 
 def _fail_notifications(*, database: TestDatabase, attempts: int) -> None:

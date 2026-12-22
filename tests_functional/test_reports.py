@@ -119,6 +119,69 @@ def test_performance_report_changes_only_after_statistics_refresh(*, api: httpx.
     assert fresh[0]['refreshed_at'] > stale[0]['refreshed_at']
 
 
+def test_revenue_snapshot_updates_only_after_an_explicit_refresh(api: httpx.Client) -> None:
+    initial = api.get(f'{REPORTS_URL}/revenue-by-type', params=PERIOD)
+    assert initial.status_code == 200
+    assert initial.json() == [
+        {
+            'month_start': '2030-07-01',
+            'room_type_id': 1,
+            'room_type': 'Стандарт',
+            'booked_nights': 3,
+            'revenue': '10500.00',
+        },
+        {
+            'month_start': '2030-07-01',
+            'room_type_id': 2,
+            'room_type': 'Семейный',
+            'booked_nights': 2,
+            'revenue': '12200.00',
+        },
+    ]
+    booking = {
+        'guest_id': 1,
+        'hotel_id': 1,
+        'room_ids': [2],
+        'guest_count': 2,
+        'check_in': '2030-07-30',
+        'check_out': '2030-08-02',
+    }
+    assert api.post('/api/v1/bookings', json=booking).status_code == 200
+    two_months = {'date_from': '2030-07-14', 'date_to': '2030-08-15'}
+    assert api.get(f'{REPORTS_URL}/revenue-by-type', params=two_months).json() == initial.json()
+
+    refreshed = api.post(f'{REPORTS_URL}/revenue-by-type/refresh')
+
+    assert refreshed.status_code == 200
+    assert (refreshed.json()['row_count'], refreshed.json()['triggered_by']) == (4, 'api')
+    assert api.get(f'{REPORTS_URL}/revenue-by-type/refresh').json() == refreshed.json()
+    assert [
+        (row['month_start'], row['room_type_id'], row['booked_nights'], row['revenue'])
+        for row in api.get(f'{REPORTS_URL}/revenue-by-type', params=two_months).json()
+    ] == [
+        ('2030-07-01', 1, 5, '18900.00'),
+        ('2030-07-01', 2, 2, '12200.00'),
+        ('2030-08-01', 1, 1, '4200.00'),
+    ]
+
+
+def test_revenue_snapshot_keeps_the_room_type_recorded_at_booking_time(api: httpx.Client) -> None:
+    before = api.get(f'{REPORTS_URL}/revenue-by-type', params=PERIOD).json()
+
+    assert api.put('/api/v1/hotels/1/rooms/1', json={'number': '101', 'room_type_id': 2}).status_code == 200
+    assert api.post(f'{REPORTS_URL}/revenue-by-type/refresh').status_code == 200
+
+    assert api.get(f'{REPORTS_URL}/revenue-by-type', params=PERIOD).json() == before
+
+
+def test_revenue_refresh_requires_an_existing_hotel(api: httpx.Client) -> None:
+    for response in (
+        api.post('/api/v1/hotels/999/reports/revenue-by-type/refresh'),
+        api.get('/api/v1/hotels/999/reports/revenue-by-type/refresh'),
+    ):
+        assert (response.status_code, response.json()['code']) == (404, 'not_found')
+
+
 @pytest.mark.parametrize(
     ('min_cancellations', 'expected'),
     [pytest.param(2, [(1, 2)], id='repeated-cancellations'), pytest.param(3, [], id='below-threshold')],
@@ -206,7 +269,16 @@ def test_staff_report_includes_dismissed_employees_and_counts_actions(api: httpx
 )
 @pytest.mark.parametrize(
     'report',
-    ['occupancy', 'booking-value', 'status-changes', 'payments', 'staff-activity', 'performance', 'cancellations'],
+    [
+        'occupancy',
+        'booking-value',
+        'status-changes',
+        'payments',
+        'staff-activity',
+        'performance',
+        'cancellations',
+        'revenue-by-type',
+    ],
 )
 def test_report_rejects_invalid_period_or_missing_hotel(
     *,

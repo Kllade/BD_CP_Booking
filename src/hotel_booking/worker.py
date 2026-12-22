@@ -9,9 +9,12 @@ from pgqueuer import AsyncpgDriver, DatabaseRetryEntrypointExecutor, Job, PgQueu
 from hotel_booking.db import get_database_url, open_pool
 from hotel_booking.services.jobs import (
     NOTIFY_BOOKING_RESERVED_ENTRYPOINT,
+    REFRESH_REVENUE_ENTRYPOINT,
+    REFRESH_REVENUE_SCHEDULE,
     REFRESH_STATISTICS_ENTRYPOINT,
     REFRESH_STATISTICS_SCHEDULE,
     process_booking_reserved,
+    refresh_revenue,
     refresh_statistics,
 )
 
@@ -43,6 +46,11 @@ async def _run_queue(pool: asyncpg.Pool) -> None:
     async def refresh_hotel_statistics(schedule: Schedule) -> None:
         async with pool.acquire() as statistics_connection:
             await refresh_statistics(statistics_connection)
+
+    @queue.schedule(REFRESH_REVENUE_ENTRYPOINT, REFRESH_REVENUE_SCHEDULE)
+    async def refresh_monthly_revenue(schedule: Schedule) -> None:
+        async with pool.acquire() as revenue_connection:
+            await refresh_revenue(revenue_connection)
 
     try:
         await queue.run(dequeue_timeout=DEQUEUE_TIMEOUT, shutdown_on_listener_failure=True)

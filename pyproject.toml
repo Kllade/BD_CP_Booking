@@ -23,6 +23,7 @@ dev = [
 ]
 
 [project.scripts]
+hotel-booking-import-guests = "hotel_booking.import_guests:main"
 hotel-booking-init-queue = "hotel_booking.queue:initialize"
 hotel-booking-worker = "hotel_booking.worker:main"
 
